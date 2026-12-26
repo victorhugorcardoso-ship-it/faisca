@@ -5,6 +5,7 @@
    4. imagem final: brilho suave, cor e vinheta em um passe
    5. qualidade: 3 Alta, 2 Média, 1 Leve
    Texturas em camadas pedem WebGL 2 (iOS 15 ou mais novo). Em WebGL 1 tudo abre igual, só que sem relevo e sem o passe final. */
+if (typeof window === 'undefined') self.window = self; // também roda como Worker, só para desenhar as texturas
 window.GRAFICO = (() => {
 'use strict';
 const { sin, cos, abs, min, max, PI, hypot, floor, sqrt, round, pow } = Math;
@@ -171,8 +172,10 @@ function criar(T_, r) { // chamado antes de qualquer material nascer
   T = T_; ren = r; tex2 = !!(r.capabilities.isWebGL2 && T.DataTexture2DArray && r.getContext().getParameter(0x88FF) >= CAMADAS); if (/semtex/.test(location.search)) tex2 = false;
   ar(T); const v3 = (a, b, c) => new T.Color(a, b, c); U.gK.value = new T.Vector4(1, 1, 1, 0); U.gLamp.value = v3(1.7, .8, .27); U.gCeu.value = v3(.3, .26, .62); U.gHor.value = v3(.95, .5, .42); U.gSolC.value = v3(2.4, 1.5, .8);
   const vazio = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, T.RGBAFormat); vazio.needsUpdate = true; U.gMapa.value = U.gChao.value = vazio;
-  if (tex2) { const d = desenha(), an = min(4, r.capabilities.getMaxAnisotropy()); for (const [k, a] of [['gCor', d.cor], ['gRel', d.rel]]) { const t = new T.DataTexture2DArray(a, N, N, CAMADAS); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = k === 'gCor' ? an : min(2, an); t.needsUpdate = true; U[k].value = arr = t; } }
+  if (tex2) { const an = min(4, r.capabilities.getMaxAnisotropy()); for (const k of ['gCor', 'gRel']) { const t = new T.DataTexture2DArray(null, N, N, CAMADAS); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = k === 'gCor' ? an : min(2, an); U[k].value = arr = t; } }
 }
+let prontas = null; // texturas desenhadas pelo Worker; enche() as entrega antes do primeiro quadro
+function enche() { if (!tex2) return; const d = prontas || desenha(); prontas = null; for (const [k, a] of [['gCor', d.cor], ['gRel', d.rel]]) { const t = U[k].value; t.image.data = a; t.needsUpdate = true; t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; } }
 
 // ================================================================ 3. mapa da praça: visto do alto
 // r: algo encostado (perto), g: algo alto por perto, b: luz dos lampiões, a: altura do terreno / 8
@@ -229,5 +232,6 @@ let mch = null; function manchas(cena, L) {
 // ================================================================ 5. qualidade
 const est = { nivel: 3, auto: true, esc: 1, brilho: true, // esc: fração da resolução em que a cena é desenhada; o acabamento devolve o tamanho cheio
   NOMES: ['Automática', 'Leve', 'Média', 'Alta'] };
-return { MAT, METROS, desenha, criar, veste, folhagem, corpo, manchas, mapa, desenhar, aquecer, U, PR, est, get rico() { return tex2; }, get texturas() { return tex2 ? N * N * 4 * CAMADAS * 2 * 4 / 3 : 0; } };
+return { MAT, METROS, desenha, recebe(d) { prontas = d; }, enche, criar, veste, folhagem, corpo, manchas, mapa, desenhar, aquecer, U, PR, est, get rico() { return tex2; }, get texturas() { return tex2 ? N * N * 4 * CAMADAS * 2 * 4 / 3 : 0; } };
 })();
+if (typeof document === 'undefined') postMessage(0), onmessage = () => { const d = GRAFICO.desenha(); postMessage([0, d], [d.cor.buffer, d.rel.buffer]); };

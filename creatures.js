@@ -6,6 +6,7 @@
 // draw calls é o número de ossos. As partes orgânicas nascem de um campo de distância
 // (formas que se fundem suavemente), por isso nada fica solto. A geometria fica em cache
 // por id+estágio: a segunda Mariflux não custa nada para criar.
+if (typeof window === 'undefined') self.window = self; // também roda como Worker
 window.CREATURES = (() => {
 const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil } = Math;
 const lim = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
@@ -146,7 +147,9 @@ function campo(P, x, y, z) {
 const grad = (P, x, y, z, e) => [campo(P, x + e, y, z) - campo(P, x - e, y, z), campo(P, x, y + e, z) - campo(P, x, y - e, z), campo(P, x, y, z + e) - campo(P, x, y, z - e)];
 // Malha do campo, com cor misturada, pintura e sombra de contato assada.
 // pintura: {x,y,z,a,b,c,cor,soft,brilho,verniz,par} ou {fn(x,y,z,n)->[cor,peso,brilho]}
+let oco = false;
 function molda(P, cel, tintas = [], o = {}) {
+  if (oco) return novo(); // a malha já veio pronta do Worker
   P = P.flat(3); const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   const inc = (c, r) => c.forEach((v, i) => { const q = r.length ? r[i] : r; lo[i] = min(lo[i], v - q); hi[i] = max(hi[i], v + q); });
   for (const q of P) if (q.t) { inc([q.x, q.y, q.z], q.r); inc([q.x + q.bx, q.y + q.by, q.z + q.bz], q.r2); } else inc([q.x, q.y, q.z], q.m ? max(q.a, q.b, q.c) : [q.a, q.b, q.c]);
@@ -727,18 +730,27 @@ DEF.vesper0 = () => {
 };
 
 // ================================================================ fábrica
-const cache = {};
-function preparar(T, chave) { // geometria pronta, uma vez por criatura
-  if (cache[chave]) return cache[chave];
-  const r = DEF[chave]();
+const cache = {}, prontos = {}; // prontos: geometria calculada pelos Workers
+function esqueleto(id) { const r = DEF[id]();
+  return r; }
+function malhas(r) { // junta as peças de cada osso e leva para o pivô dele
+  const o = {};
   for (const n of r.ord) {
-    const b = r.B[n]; if (!b.gs.length) continue;
-    const g = junta(b.gs), sy = b.esc, geo = new T.BufferGeometry(), [px, py, pz] = b.piv; b.gs = [];
+    const b = r.B[n]; if (!b.gs.length) continue; const g = junta(b.gs), sy = b.esc, [px, py, pz] = b.piv; b.gs = []; if (!g.i.length) continue;
     for (let i = 0; i < g.p.length; i += 3) { g.p[i] -= px; g.p[i + 1] -= py / sy; g.p[i + 2] -= pz; }
-    for (const [k, a, q] of [['position', g.p, 3], ['normal', g.n, 3], ['color', g.c, 3], ['aux', g.a, 2]]) geo.setAttribute(k, new T.Float32BufferAttribute(a, q));
-    geo.setIndex(g.i); geo.computeBoundingSphere(); b.geo = geo; b.tri = g.i.length / 3;
+    o[n] = { p: new Float32Array(g.p), n: new Float32Array(g.n), c: new Float32Array(g.c), a: new Float32Array(g.a), i: g.p.length / 3 > 65535 ? new Uint32Array(g.i) : new Uint16Array(g.i) };
   }
-  return cache[chave] = r;
+  return o;
+}
+function preparar(T, id) {
+  if (cache[id]) return cache[id]; const veio = prontos[id]; delete prontos[id]; oco = !!veio; let r; try { r = esqueleto(id); } finally { oco = false; }
+  const M = veio || malhas(r);
+  for (const n of r.ord) {
+    const b = r.B[n], g = M[n]; b.gs = []; if (!g) continue; const geo = new T.BufferGeometry();
+    for (const [k, a, q] of [['position', g.p, 3], ['normal', g.n, 3], ['color', g.c, 3], ['aux', g.a, 2]]) geo.setAttribute(k, new T.BufferAttribute(a, q));
+    geo.setIndex(new T.BufferAttribute(g.i, 1)); geo.computeBoundingSphere(); b.geo = geo; b.tri = g.i.length / 3;
+  }
+  return cache[id] = r;
 }
 function make(T, id, estagio = 0) {
   let chave = id + (estagio | 0); if (!DEF[chave]) chave = DEF[id + '0'] ? id + '0' : 'tatu0';
@@ -763,5 +775,7 @@ function make(T, id, estagio = 0) {
   grupo.userData = { id, stage: estagio, height: H, fly: !!r.fly, hover: r.hover || 0, mouth: new T.Vector3(...r.boca).multiplyScalar(S), glow: r.cor, flash: 0, anim, bones: b, meshes: malhas, triangles: tri, dispose() { mat.dispose(); halos.forEach(h => h.m.material.dispose()); } };
   anim(0, 0, 'idle'); s.t = null; return grupo;
 }
-return { make, ids: ['tatu', 'lontra', 'coruja', 'mariflux', 'gotejo', 'brasouro', 'ecoante', 'vesper'], stages: { tatu: 3, lontra: 3, coruja: 3 }, preload: (T, id, e = 0) => { preparar(T, DEF[id + (e | 0)] ? id + (e | 0) : id + '0'); } };
+return { forja: id => malhas(esqueleto(id)), recebe(id, d) { if (!cache[id]) prontos[id] = d; }, make, ids: ['tatu', 'lontra', 'coruja', 'mariflux', 'gotejo', 'brasouro', 'ecoante', 'vesper'], stages: { tatu: 3, lontra: 3, coruja: 3 }, preload: (T, id, e = 0) => { preparar(T, DEF[id + (e | 0)] ? id + (e | 0) : id + '0'); } };
 })();
+// como Worker, este arquivo só modela: recebe os nomes e devolve a geometria pronta
+if (typeof document === 'undefined') postMessage(0), onmessage = e => { for (const id of e.data) { const d = CREATURES.forja(id), l = []; for (const n in d) for (const k in d[n]) l.push(d[n][k].buffer); postMessage([id, d], l); } };
