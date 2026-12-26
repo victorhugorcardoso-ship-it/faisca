@@ -10,7 +10,7 @@ window.SALVO = (() => {
     mudos: [],                       // lampiões mudos já acesos com o sinal
     codexPronto: false, embalo: 0, apoio: { ecoante: 0, vesper: 0 }, escolha: null,
     vila: window.BALANCE && BALANCE.town ? BALANCE.town.novo('inicio') : null, // lascas, compras, mural e cantos (as regras moram em balance.js)
-    marcas: [], som: true, veloz: false, grafico: 0 /* 0 automática, 1 leve, 2 média, 3 alta */, tempo: 0, lutas: 0, perfeitos: 0,
+    marcas: [], som: true, veloz: false, grafico: 0 /* 0 automática, 1 leve, 2 média, 3 alta */, eco: false, tempo: 0, lutas: 0, perfeitos: 0,
     pos: null                        // {r:'fora'|'gruta', x, z, yaw}
   });
   const valido = q => q && q.v === 1 && Array.isArray(q.membros) && q.membros.length && q.lv >= 1;
@@ -45,6 +45,6 @@ window.SALVO = (() => {
   }
   const guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(S)); return true; } catch (e) { return false; } };
   // Recomeçar mantém o mesmo objeto, para quem já guardou a referência.
-  function apagar() { const n = novo(); n.som = S.som; n.veloz = S.veloz; n.grafico = S.grafico; for (const k in S) delete S[k]; Object.assign(S, n); tem = false; try { localStorage.removeItem(CHAVE); } catch (e) {} }
+  function apagar() { const n = novo(); n.som = S.som; n.veloz = S.veloz; n.grafico = S.grafico; n.eco = S.eco; for (const k in S) delete S[k]; Object.assign(S, n); tem = false; try { localStorage.removeItem(CHAVE); } catch (e) {} }
   return { carregar, guardar, apagar, get S() { return S; }, get tem() { return tem; } };
 })();
