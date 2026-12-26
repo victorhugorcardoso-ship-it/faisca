@@ -814,8 +814,8 @@ STORY.formas.tamandua = ['Tamandurna', 'Noitandeira', 'Abrassombra'];
 
 STORY.moves.tamandua = [
   [['Gole de Luz', 'Causa dano e recupera vida. Luz de luta é apimentada.'], ['Braços Abertos', 'Escudo: segura parte do próximo golpe. É uma ameaça.']],
-  [['Cauda-Cortina', 'Dano forte. Fecha a noite na cara do alvo.'], ['Gole Comprido', 'Causa dano e recupera vida. Sem parar para respirar.']],
-  [['Noite Cheia', 'Dano enorme. Devolve de uma vez a luz que bebeu.'], ['Abraço em Serviço', 'Causa dano e atordoa. Ninguém escapa e poucos querem.']]
+  [['Gole Comprido', 'Causa dano e recupera vida. Sem parar para respirar.'], ['Cauda-Cortina', 'Causa dano e atordoa. Fecha a noite na cara do alvo.']],
+  [['Noite Cheia', 'Dano enorme, e ela recupera vida. Devolve de uma vez a luz que bebeu.'], ['Abraço em Serviço', 'Escudo: segura boa parte dos próximos golpes. Ninguém escapa e poucos querem.']]
 ];
 Object.assign(STORY.moves, {
   lesmalume: ['Rastro Grudento', 'Cena Repetida'],

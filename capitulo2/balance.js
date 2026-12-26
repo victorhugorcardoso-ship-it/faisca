@@ -117,6 +117,18 @@
         : e.hpFrac < 0.6 && e.desdeAviso >= 3 ? { move: 1, aviso: true } : { move: 0, aviso: false }),
     brasouro: foe('sol', [50, 8], [17, 2.8], [10, 1.1], 7, 38,
       [{ kind: 'dano', power: 1, type: 'sol' }, { kind: 'dano', power: 2.1, type: 'sol' }], plan([1], 0.75)),
+    // Beira-Funda: bichos sem dormir. O grilo é rápido e frágil; a panela é lenta e dura.
+    grilampo: foe('raio', [58, 13], [18, 2.8], [5, 0.8], 15, 44,
+      [{ kind: 'dano', power: 1, type: 'raio' }, { kind: 'dano', power: 1.9, type: 'raio' }], plan([2], 0.75)),
+    panelejo: foe('sol', [56, 10], [17, 2.8], [10, 1.2], 6, 46,
+      [{ kind: 'dano', power: 1, type: 'sol' }, { kind: 'dano', power: 2.2, type: 'sol' }], plan([1], 0.7)),
+    // Remanso e Boca da Subida: a lesma é mole e demorada; o Tracolha é um muro que pede desculpa.
+    lesmalume: foe('mare', [66, 13], [17, 2.8], [6, 0.9], 4, 48,
+      [{ kind: 'dano', power: 1, type: 'mare' }, { kind: 'dano', power: 2.1, type: 'mare' }], plan([2], 0.75)),
+    tracolha: foe('mare', [160, 25], [27, 3.8], [11, 1], 3, 200,
+      [{ kind: 'dano', power: 1, type: 'mare' }, { kind: 'dano', power: 2.8, type: 'mare' }], plan([2, 1], 0.9), { boss: true }),
+    ninamba: foe('raio', [165, 28], [27, 4], [9, 1], 10, 170,
+      [{ kind: 'dano', power: 1, type: 'raio' }, { kind: 'dreno', power: 2.7, type: 'raio', drain: 0.6 }], plan([2, 1], 0.85), { boss: true }),
     ecoante: foe('mare', [128, 20], [27, 3.7], [8, 1], 6, 130,
       [{ kind: 'dano', power: 1, type: 'mare' }, { kind: 'dreno', power: 3.2, type: 'mare', drain: 0.6 }], plan([2, 1], 1), { boss: true }),
     vesper: foe('sol', [116, 23], [24, 3.6], [9, 1], 14, 130,
@@ -126,12 +138,16 @@
   // phases: from = fração de vida em que a fase começa; atk = multiplicador do ataque; trait = regra especial.
   const bosses = {
     ecoante: { level: 5, phases: [{ from: 1, atk: 1, trait: 'eco' }, { from: 0.5, atk: 1.2, trait: 'eco' }] },
-    vesper: { level: 7, phases: [{ from: 1, atk: 1, trait: null }, { from: 0.5, atk: 1.15, trait: 'brasas' }] }
+    vesper: { level: 7, phases: [{ from: 1, atk: 1, trait: null }, { from: 0.5, atk: 1.15, trait: 'brasas' }] },
+    ninamba: { level: 9, phases: [{ from: 1, atk: 1, trait: 'sono' }, { from: 0.5, atk: 1.1, trait: 'sono' }] },
+    tracolha: { level: 10, phases: [{ from: 1, atk: 1, trait: 'casco' }, { from: 0.5, atk: 1.1, trait: 'casco' }] }
   };
   // Fôlego: vida a mais conforme quantos níveis o chefe está acima do nível de base (0, 1, 2, 3, 4).
   // Só pesa para quem explorou muito, e mantém a luta tensa mesmo com a oficina quase completa.
-  const bossBreath = { ecoante: [0, 0, 0.12, 0.15, 0.18], vesper: [0, 0, 0.23, 0.28, 0.31] };
+  const bossBreath = { ecoante: [0, 0, 0.12, 0.15, 0.18], vesper: [0, 0, 0.23, 0.28, 0.31], ninamba: [0, 0, 0.06, 0.1, 0.12], tracolha: [0, 0, 0.06, 0.1, 0.12] };
   const traits = {
+    sono: { max: 5, atk: 0.09 },          // técnica atrás de técnica acorda um filhote: cada um acordado dá 9% de ataque à mãe; ataque simples ou escudo põe um para dormir
+    casco: { aberto: [2, 1], fechado: [2, 1], corta: 0.4, devolve: 0.35 }, // por fase: rodadas de casco aberto e fechado. Fechado, sofre 40% e devolve 35% do que sofreu (nunca derruba); atordoar abre na hora
     eco: { sameAction: 0.6 },             // ele ouve e decora: repetir qualquer golpe em seguida, até o simples, causa 40% menos
     brasas: { after: 3, hpFrac: 0.1 }     // a partir da 3ª rodada seguida em campo perde 10% da vida; trocar apaga
   };
@@ -141,7 +157,9 @@
   const regions = {
     floresta: { level: [1, 3], ids: ['mariflux', 'brasouro'], respawn: 45 },
     gruta: { level: [3, 5], ids: ['gotejo', 'gotejo', 'mariflux'], respawn: 60 },
-    corrompida: { level: [5, 7], ids: ['brasouro', 'mariflux', 'gotejo'], respawn: 60 }
+    corrompida: { level: [5, 7], ids: ['brasouro', 'mariflux', 'gotejo'], respawn: 60 },
+    varal: { level: [8, 10], ids: ['grilampo', 'panelejo', 'grilampo'], respawn: 60 },
+    remanso: { level: [9, 11], ids: ['lesmalume', 'lesmalume', 'grilampo', 'panelejo'], respawn: 60 }
   };
   const items = {
     // extra = quanto cabe a mais depois do bolso novo (4 achados)
@@ -214,7 +232,10 @@
     missions: {
       laje: { items: { seiva: 3 }, xp: 15, bonus: { hp: 0.04 }, t: 'A equipe toda ganha 4% de vida.' },
       poste: { items: { centelha: 2 }, xp: 20, bonus: { ring: 0.15 }, t: 'O tempo do anel fica 15% mais folgado.' },
-      prumo: { items: { orvalho: 1 }, xp: 25, bonus: { atk: 0.04 }, t: 'A equipe toda bate 4% mais forte.' }
+      prumo: { items: { orvalho: 1 }, xp: 25, bonus: { atk: 0.04 }, t: 'A equipe toda bate 4% mais forte.' },
+      travesseiro: { items: { seiva: 3 }, xp: 40, bonus: { hp: 0.03 }, t: 'A equipe toda ganha 3% de vida.' },
+      sino: { items: { orvalho: 1 }, xp: 45, bonus: { energy: 5 }, t: 'Toda luta começa com 5 de energia a mais.' },
+      cachorro: { items: { centelha: 2 }, xp: 50, bonus: { atk: 0.03 }, t: 'A equipe toda bate 3% mais forte.' }
     },
     // Códice: completa antes de Vésper; a página dela é o fecho da coleção.
     codex: { needs: ['tatu', 'coruja', 'lontra', 'mariflux', 'gotejo', 'brasouro', 'ecoante'], xp: 25,
@@ -296,7 +317,7 @@
       team, active: first >= 0 ? first : Math.max(0, team.findIndex(m => m.hp > 0)), items: Object.assign({}, held), help: Math.min(support.max, help),
       shield: null, guard: 0, guardBy: '', last: null, used: 0,
       fx: Object.assign({}, bonus.vila), livre: (bonus.vila || {}).trocaLivre || 0, bis: null,   // efeitos da oficina e do pão
-      foe: { id, level: lv, hp: max, max, radiant: big, boss: !!e.boss, phase: 0, charging: false, since: e.boss ? 1 : 0, stunned: false, immune: 0, exposed: surprise ? exposed.surpresa : 0 }
+      foe: { id, level: lv, hp: max, max, radiant: big, boss: !!e.boss, phase: 0, acesos: 0, agito: false, casco: false, giro: 0, charging: false, since: e.boss ? 1 : 0, stunned: false, immune: 0, exposed: surprise ? exposed.surpresa : 0 }
     };
   }
 
@@ -338,6 +359,7 @@
     if (previsivel) extra *= eco ? traits.eco.sameAction : rhythm.sameTechnique;
     const open = f.exposed > 0;
     if (open) { extra *= f.exposed + (f.resto ? 0 : s.exposedBonus); }
+    const casca = phaseOf(s).trait === 'casco' && f.casco; if (casca) extra *= traits.casco.corta;
     let conta = 0;
     if (s.fx.contaTres && m.id === 'coruja') { // Corujisco conta os acertos em campo: o terceiro sai mais forte. Repetir o golpe não conta; errar zera.
       conta = m.conta = q ? (m.conta || 0) + !repeat : 0;
@@ -352,18 +374,21 @@
       if (f.resto && f.hp > 0) ev.push({ t: 'exposto', mult: f.exposed, resto: true });
     }
     if (move.drain) heal(s, m, n * move.drain, ev);
+    if (casca && f.hp > 0) { // o casco revida sozinho, sem nunca derrubar ninguém
+      const v = Math.min(m.hp - 1, Math.round(n * traits.casco.devolve)); if (v > 0) { m.hp -= v; ev.push({ t: 'revide', id: m.id, amount: v }); }
+    }
   }
 
   function playerAct(s, a, ev, free = false) {
     const m = active(s);
     if (a.type === 'troca') {
-      m.field = 0; m.conta = 0; s.active = s.team.findIndex(x => x.id === a.id); active(s).field = 0;
+      s.foe.agito = false; m.field = 0; m.conta = 0; s.active = s.team.findIndex(x => x.id === a.id); active(s).field = 0;
       s.guard = free ? 0 : a.id === 'tatu' && s.fx.entraFirme || swap.guard; s.guardBy = 'troca';
       if (!free) s.energy = Math.min(energy.max, s.energy + swap.energyGain);
       ev.push({ t: 'troca', from: m.id, id: a.id, free }); s.last = null; return;
     }
     if (a.type === 'item') {
-      s.items[a.item]--; s.used++; ev.push({ t: 'item', item: a.item, id: a.id || m.id });
+      s.foe.agito = false; s.items[a.item]--; s.used++; ev.push({ t: 'item', item: a.item, id: a.id || m.id });
       if (a.item === 'seiva') heal(s, m, top(s, m) * items.seiva.value, ev);
       if (a.item === 'centelha') s.energy = Math.min(energy.max, s.energy + items.centelha.value);
       if (a.item === 'orvalho') { const x = s.team.find(y => y.id === a.id); x.hp = Math.round(top(s, x) * items.orvalho.value); ev.push({ t: 'reanimou', id: x.id, amount: x.hp }); }
@@ -396,11 +421,16 @@
         else {
           ev.push({ t: 'atordoado', cancelou: f.charging });
           if (f.charging) f.since = 0;
-          f.stunned = true; f.resto = false; f.exposed = exposed.atordoar; f.charging = false; f.immune = f.boss ? stun.bossImmune : stun.immune;
+          f.stunned = true; f.resto = false; f.exposed = exposed.atordoar; f.charging = false; if (f.casco) { f.casco = false; f.giro = 0; ev.push({ t: 'casco', fecha: false, susto: true }); } f.immune = f.boss ? stun.bossImmune : stun.immune;
         }
       }
     }
     s.last = key;
+    if (phaseOf(s).trait === 'sono' && s.foe.hp > 0) { // Ninambá: dosar as técnicas deixa os filhotes dormirem
+      const f = s.foe, calmo = a.slot === 'basico' || move.kind === 'escudo', antes = f.acesos;
+      f.acesos = clamp(f.acesos + (calmo ? -1 : f.agito ? 1 : 0), 0, traits.sono.max); f.agito = !calmo;
+      if (f.acesos !== antes) ev.push({ t: 'sono', n: f.acesos, subiu: f.acesos > antes });
+    }
   }
 
   function foeAct(s, ev) {
@@ -420,7 +450,7 @@
     if (s.fx.apanhaMenos) cut *= 1 - s.fx.apanhaMenos;
     let blocked = false;
     if (s.shield) { cut *= 1 - s.shield.cut; blocked = true; if (--s.shield.hits <= 0) s.shield = null; }
-    const n = Math.min(m.hp, damage({ atk: e.atk(f.level) * phaseOf(s).atk * (f.radiant ? radiant.atk : 1), def: stageOf(m).def(s.level) * m.boost.def, power: move.power, mult: mult * cut, rand: roll(s) }));
+    const n = Math.min(m.hp, damage({ atk: e.atk(f.level) * phaseOf(s).atk * (1 + traits.sono.atk * f.acesos) * (f.radiant ? radiant.atk : 1), def: stageOf(m).def(s.level) * m.boost.def, power: move.power, mult: mult * cut, rand: roll(s) }));
     m.hp -= n;
     const drained = move.drain ? Math.min(f.max - f.hp, Math.round(n * move.drain)) : 0;
     f.hp += drained;
@@ -485,6 +515,9 @@
         ev.push({ t: 'volta', id: x.id });
       }
     });
+    if (phaseOf(s).trait === 'casco') { // Tracolha: abre e fecha, sempre avisando antes da vez de quem joga
+      const q = traits.casco[f.casco ? 'fechado' : 'aberto'][f.phase]; if (++f.giro >= q) { f.giro = 0; f.casco = !f.casco; ev.push({ t: 'casco', fecha: f.casco }); }
+    }
     s.energy = Math.min(energy.max, s.energy + energy.perTurn); s.turn++;
     return { state: s, events: ev };
   }
@@ -521,9 +554,9 @@
     // pagas = vitórias que esta região já pagou. Cada brilho vale 1 lasca; cintilante paga em dobro.
     luta: ({ brilhos = 0, radiante = false, pagas = 0 } = {}) =>
       Math.max(1, Math.round((5 + brilhos) * (radiante ? 2 : 1) * (pagas < 5 ? 1 : pagas < 8 ? 0.5 : 0))),
-    chefe: { ecoante: 35, vesper: 60 },
+    chefe: { ecoante: 35, vesper: 60, ninamba: 60, tracolha: 70 },
     bau: { vila1: 6, vila2: 10, floresta1: 6, floresta2: 8, floresta3: 10, gruta1: 6, gruta2: 8, gruta3: 10, toca: 10, corrompida1: 6, corrompida2: 8, corrompida3: 10, torre1: 12 },
-    missao: { laje: 18, poste: 20, prumo: 22 },
+    missao: { laje: 18, poste: 20, prumo: 22, travesseiro: 24, sino: 26, cachorro: 28 },
     // Cantos do mapa: cada um rende uma vez só. porRegiao = quantos espalhar.
     canto: { vaso: 3, folhas: 3, pedra: 5, porRegiao: { vila: 5, floresta: 5, gruta: 4, corrompida: 4, torre: 2 } },
     mural: id => muralList[id].reward

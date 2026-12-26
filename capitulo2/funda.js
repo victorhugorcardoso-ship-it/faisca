@@ -199,7 +199,7 @@ function update(t) { const dt = ult == null ? 0 : lim(t - ult, 0, .1); ult = t; 
 function mostra(x, z) { const topo = x > 45; zonas.topo.visible = topo; zonas.poco.visible = !topo && z > 15.8; zonas.funda.visible = !topo && z < 41; }
 const gt = (x, z, id) => ({ x, z, id });
 return { group: grupo, zonas, tela, telaU, ground, blocked, colliders: col, update, mostra, troca, clear, portao, animar: v => { animo = v; }, regiao: (x, z) => x > 45 || z > 25 ? 'poco' : 'funda',
-  entry: { x: 0, z: 44, face: PI }, exit: { x: 0, z: 200 }, partner: { x: VX * 21.9, z: VZ * 21.9, face: VARAL + PI }, boss: { x: 0, z: 200 }, topo: TOPO, poco: POCO, portaoP: GATE, palco: PALCO, sopa: { x: SOPA[0], z: SOPA[1], r: 2.4 },
+  entry: { x: 0, z: 44, face: PI }, exit: { x: 0, z: 200 }, partner: { x: VX * 21.9, z: VZ * 21.9, face: VARAL + PI }, boss: { x: 0, z: 200 }, topo: TOPO, mesa: MESA, poco: POCO, portaoP: GATE, palco: PALCO, sopa: { x: SOPA[0], z: SOPA[1], r: 2.4 },
   sinais: [{ region: 'poco', x: -4.6, z: 42 }, { region: 'funda', x: 9.7, z: 8.6 }, { region: 'funda', x: ab.wx(1.75, 3.9)[0], z: ab.wx(1.75, 3.9)[1] }, { region: 'funda', x: -2.9, z: -4.6 }],
   lights: [gt(.4, 48.8, 'f1'), gt(5.4, 49.6, 'f2'), gt(0, -2.3, 'f3'), gt(...ab.wx(-1.75, 4.6), 'f4')], views: [gt(1.9, 46.4, 'corda'), gt(...GANCHOS, 'ganchos'), gt(2.2, 17.2, 'bastidor')], obstacles: [{ id: 'p-pedra', type: 'pedra', x: RACHA[0], z: RACHA[1], r: 1.25 }], spawns: [], chests: [],
   gente: { anselmo: [3.4, 43.6, -2.2], valdelice: [-9.9, 10.6, 2.25], iraci: [...ir.wx(.9, 3.3), ir.ry], tuca: [9.6, -5.2, -2.2], dinora: [...din.wx(.4, 3.6), din.ry], abilio: [...ab.wx(.2, 2.35), ab.ry], juvenal: [-6.2, -5.6, .7], vesper: [VES[0], VES[1], 0] },

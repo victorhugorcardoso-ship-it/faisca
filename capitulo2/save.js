@@ -8,7 +8,7 @@ window.SALVO = (() => {
     luzes: [], baus: [], obst: [], vistas: [], codex: ['tatu', 'coruja', 'lontra', 'ecoante', 'vesper'], conversas: [], evoVistas: [], cenas: [], regioes: [],
     lados: {},                       // missões: 1 aceita, 2 achada, 3 concluída (achada sem pedido = 2 + pediu:false)
     mudos: [],                       // lampiões mudos já acesos com o sinal
-    codexPronto: true, embalo: 0, apoio: { ecoante: 0, vesper: 0 }, escolha: null,
+    codexPronto: true, embalo: 0, apoio: { ecoante: 0, vesper: 0, ninamba: 0, tracolha: 0 }, escolha: null, escolha2: null /* resposta à Dona Iraci: o Capítulo 3 lê daqui */,
     vila: window.BALANCE && BALANCE.town ? BALANCE.town.novo('inicio') : null, // lascas, compras, mural e cantos (as regras moram em balance.js)
     marcas: [], som: true, veloz: false, grafico: 0 /* 0 automática, 1 leve, 2 média, 3 alta */, q60: true /* 60 quadros; falso são 30 */, tempo: 0, lutas: 0, perfeitos: 0,
     pos: null                        // {r:'fora'|'gruta', x, z, yaw}
@@ -29,7 +29,7 @@ window.SALVO = (() => {
     const l = obj(q.lados); for (const k in l) if (l[k] && typeof l[k] === 'object') n.lados[k] = l[k];
     const m = []; for (const x of q.membros) if (x && (!B || B.partners[x.id]) && !m.some(y => y.id === x.id)) m.push({ id: x.id, hp: Math.round(num(x.hp, 1, 0, 9999)), bond: num(x.bond, 0, 0, 9999) });
     const falta = (id, f) => { if (!m.some(y => y.id === id) && (!f || F.indexOf(n.flag) >= F.indexOf(f))) m.push({ id, hp: 1, bond: 0 }); }; falta('tatu'); falta('coruja', 'coruja'); falta('lontra', 'lontra'); falta('tamandua', 'tamandua');
-    n.membros = m; n.lead = m.some(y => y.id === q.lead) ? q.lead : 'tatu'; n.escolha = [0, 1, 2].includes(q.escolha) ? q.escolha : null;
+    n.membros = m; n.lead = m.some(y => y.id === q.lead) ? q.lead : 'tatu'; n.escolha = [0, 1, 2].includes(q.escolha) ? q.escolha : null; n.escolha2 = [0, 1, 2].includes(q.escolha2) ? q.escolha2 : null;
     if (B && B.town) n.vila = B.town.ler(q.vila, n.flag); // sem vila (salvamento antigo): lascas pelo caminho já andado
     const p = obj(q.pos); n.pos = [p.x, p.z].every(v => typeof v === 'number' && isFinite(v)) ? { r: p.r === 'gruta' ? 'gruta' : 'fora', x: p.x, z: p.z, yaw: num(p.yaw, 0, -1e6, 1e6) } : null;
     return n;

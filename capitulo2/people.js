@@ -639,6 +639,33 @@ DEF.abilio = () => {
   });
   return r;
 };
+// ---------------- COSME: o sineiro do Varal. Pulseiras de sinos embrulhados em pano, gorro de lã e colete de corda
+DEF.cosme = () => {
+  const PELE = '#7a4a30', CAB = '#1c1622', TE = '#2f8f8a', TE2 = '#1c5a62', CO = '#e8a23e', PA = '#fff0dc';
+  const sino = (x, y, z, s, c) => [bola(x, y, z, .026 * s, .03 * s, .026 * s, c, { lados: 7, voltas: 5 }), bola(x, y + .03 * s, z, .012 * s, .012 * s, .012 * s, '#c84a5c', { lados: 6, voltas: 4 })];
+  const r = traje({ novo: {}, tam: 1.05, pele: PELE, cabelo: CAB, camisa: PA, calca: '#5a4a7c', bota: '#7a4a34', cano: .2, L: 1, B: .94, Q: .94, G: .95, labio: 1.05, nariz: 1.1, bochecha: 1, canto: .014, cor: '#a8efe0', sobAlta: .01, punho: .04,
+    pers: { cima: -.7, gesto: .8, ritmo: .85, sob: .008 }, olho: { iris: '#2a1a14', iris2: '#7a5030' },
+    cabelos: [E(0, 1.55, -.05, .182, .14, .172, CAB, { k: .02 }), cachos(0, 1.5, -.06, .172, .08, .15, .028, 22, CAB, p => p[2] < .01)], celCabelo: .024,
+    noRosto: () => [molda([E(0, 1.655, -.035, .186, .1, .182, TE, { k: .03 }), E(0, 1.745, -.06, .1, .06, .1, TE, { k: .05 })], .028), mov(anel(0, .19, .184, .028, CO), { r: [-.12, 0, 0], t: [0, 1.61, -.03] }), bola(0, 1.815, -.065, .04, .04, .04, PA, { lados: 9, voltas: 6 })],
+    noTronco: () => [pano(1.262, .9, .13, .105, .172, .144, TE, TE2, { prega: .012, n: 5, faixa: CO, curva: .5, arco: .84 }), tubo([[-.15, 1.2, .06, .011], [-.02, 1.05, .165, .011], [.15, .93, .09, .011], [.12, .93, -.12, .011], [-.06, 1.12, -.145, .011], [-.15, 1.2, .06, .011]], '#d9b478', { n: 22, lados: 5 }), sino(.02, 1.0, .175, 1.3, PA), sino(-.06, 1.08, .165, 1, '#f2a7bd'), sino(.09, .945, .15, 1.1, '#a9c6f2')],
+    bracoE: [[.182, 1.198, -.005], [.25, 1.01, .01], [.205, .99, .2]],
+    naMaoE: m => [anel(0, .036, .036, .014, CO, { x: m[0], z: m[2] - .05, cai: 0 }), sino(m[0] + .02, m[1] - .055, m[2] - .05, 1.2, PA), sino(m[0] - .03, m[1] - .05, m[2] - .02, 1.1, '#ffe0a0'), sino(m[0], m[1] - .06, m[2] + .02, 1.2, '#b7e3cb')]
+  });
+  return r;
+};
+// ---------------- NAIR: pescadora de luz velha. Chapéu largo de palha, avental de lona e o puçá de malha fina que ainda pinga claridade
+DEF.nair = () => {
+  const PELE = '#a86a44', CAB = '#8a8296', AV = '#3f7a86', AV2 = '#24506a', PA = '#d9b478', PA2 = '#a87e4a', FITA = '#e8785a', LUZ = '#ffd98a';
+  const r = traje({ novo: {}, tam: .99, pele: PELE, cabelo: CAB, camisa: '#ffe8cc', calca: '#6a5478', bota: '#4a6a70', cano: .24, L: .98, B: .96, Q: 1.04, G: .98, labio: 1.05, nariz: 1.05, bochecha: 1.05, canto: .016, cor: '#ffc890', sobAlta: .004, punho: .042,
+    pers: { cima: -.78, gesto: .6, ritmo: .75, sob: .006, prende: 'E' }, olho: { iris: '#33261c', iris2: '#8a6438' },
+    cabelos: [E(0, 1.55, -.05, .182, .14, .172, CAB, { k: .02 }), cachos(0, 1.47, -.08, .165, .1, .13, .03, 24, CAB, p => p[2] < -.01)], celCabelo: .024,
+    noRosto: () => [grade(24, 4, (u, v) => { const a = u * 2 * PI, R = mix(.17, .36, v), o = .012 * sin(a * 3 + 1) * v; return [sin(a) * R, 1.652 - .045 * v * v + o, -.03 + cos(a) * R * .96]; }, (u, v) => [v > .9 ? PA2 : PA, 0, .1], { vira: false, dupla: -.014 }), bola(0, 1.7, -.035, .178, .115, .172, PA, { lados: 16, voltas: 8 }), mov(anel(0, .181, .176, .02, FITA), { t: [0, 1.672, -.034] }), bola(.17, 1.69, .04, .03, .022, .03, LUZ, { brilho: .7, lados: 8, voltas: 5 })],
+    noTronco: () => [pano(1.262, .84, .13, .105, .176, .152, AV, AV2, { prega: .01, n: 5, faixa: LUZ, curva: .5, arco: .84 }), bola(-.09, .98, .15, .03, .035, .02, LUZ, { brilho: .8, lados: 8, voltas: 6 })],
+    bracoE: [[.182, 1.198, -.005], [.26, 1.02, .02], [.24, 1.02, .2]],
+    naMaoE: m => [tubo([[m[0], .12, m[2] + .02, .013], [m[0], 1.0, m[2], .013], [m[0] + .02, 1.86, m[2] - .02, .012]], '#8a5a3c', { n: 8, lados: 6 }), mov(anel(0, .15, .15, .012, '#c89058'), { r: [PI / 2 - .25, 0, 0], t: [m[0] + .02, 2.02, m[2]] }), mov(grade(14, 4, (u, v) => { const a = u * 2 * PI, R = .148 * Math.sqrt(1 - v * v * .96); return [sin(a) * R, cos(a) * R, -v * .3]; }, (u, v) => [mc('#a8d8d0', LUZ, v), v * .8, .1], { dupla: .006 }), { t: [m[0] + .02, 2.02, m[2]] })]
+  });
+  r.halo('anteE', [.26, 2.0, .05], '#ffd98a', .7, .4); return r;
+};
 // ---------------- JUVENAL: lanterninha da arquibancada, colete vermelho e boné de aba curta
 DEF.juvenal = () => {
   const PELE = '#8a5030', CAB = '#201420', CO = '#b8344c', OU = '#ffc65a';
