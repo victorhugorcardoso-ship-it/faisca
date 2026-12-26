@@ -1,0 +1,542 @@
+// Faísca, Capítulo 1: Dalva e os moradores (desenhos originais).
+// window.PEOPLE.make(THREE, id) -> Group: pés em y=0, olha para +z.
+// userData = {height, anim(t, move 0..1, state), lamp, flash, bones, mouth, meshes, triangles, dispose()}
+// state: idle | walk | run | talk | cheer | think | sinal  ("think" e "talk" funcionam parados)
+// O núcleo de modelagem (campo de distância com cor por vértice) é o mesmo de creatures.js,
+// copiado aqui para este arquivo não depender da ordem de carregamento.
+window.PEOPLE = (() => {
+const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil } = Math;
+const lim = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const mix = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { x = lim((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+
+// ---------------------------------------------------------------- cor (hex sRGB -> linear)
+const corCache = {};
+function lin(h) {
+  if (typeof h !== 'string') return h;
+  return corCache[h] || (corCache[h] = [1, 3, 5].map(i => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    return c < .04045 ? c / 12.92 : pow((c + .055) / 1.055, 2.4);
+  }));
+}
+const mc = (a, b, k) => { a = lin(a); b = lin(b); return [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)]; };
+
+// ---------------------------------------------------------------- vetores
+const nrm = v => { const l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function gira(v, r) { // gira em x, depois y, depois z
+  let [x, y, z] = v, c, s, q;
+  if (r[0]) { c = cos(r[0]); s = sin(r[0]); q = y * c - z * s; z = y * s + z * c; y = q; }
+  if (r[1]) { c = cos(r[1]); s = sin(r[1]); q = x * c + z * s; z = -x * s + z * c; x = q; }
+  if (r[2]) { c = cos(r[2]); s = sin(r[2]); q = x * c - y * s; y = x * s + y * c; x = q; }
+  return [x, y, z];
+}
+
+// ---------------------------------------------------------------- pedaços de malha
+// g = {p:posições, n:normais, c:cores, a:[brilho, verniz], i:índices}
+const novo = () => ({ p: [], n: [], c: [], a: [], i: [] });
+const vert = (g, p, n, c, gl = 0, ve = 0) => { g.p.push(p[0], p[1], p[2]); g.n.push(n[0], n[1], n[2]); c = lin(c); g.c.push(c[0], c[1], c[2]); g.a.push(gl, ve); return g.p.length / 3 - 1; };
+function junta(gs) {
+  const o = novo(); let b = 0;
+  for (const g of gs.flat(4)) {
+    for (const k of ['p', 'n', 'c', 'a']) for (let i = 0; i < g[k].length; i++) o[k].push(g[k][i]);
+    for (const q of g.i) o.i.push(q + b);
+    b += g.p.length / 3;
+  }
+  return o;
+}
+function mov(g, { t = [0, 0, 0], r = [0, 0, 0], s = 1 }) { // cópia transformada
+  if (Array.isArray(g)) g = junta(g);
+  const o = novo(), e = typeof s === 'number' ? [s, s, s] : s; o.c = g.c.slice(); o.a = g.a.slice(); o.i = g.i.slice();
+  for (let i = 0; i < g.p.length; i += 3) {
+    const p = gira([g.p[i] * e[0], g.p[i + 1] * e[1], g.p[i + 2] * e[2]], r);
+    o.p.push(p[0] + t[0], p[1] + t[1], p[2] + t[2]);
+    const n = gira(nrm([g.n[i] / e[0], g.n[i + 1] / e[1], g.n[i + 2] / e[2]]), r); o.n.push(n[0], n[1], n[2]);
+  }
+  if (e[0] * e[1] * e[2] < 0) for (let i = 0; i < o.i.length; i += 3) { const q = o.i[i]; o.i[i] = o.i[i + 1]; o.i[i + 1] = q; }
+  return o;
+}
+const espelha = g => mov(g, { s: [-1, 1, 1] });
+const dois = g => { if (Array.isArray(g)) g = junta(g); return junta([g, espelha(g)]); };
+
+// superfície paramétrica: us e vs são listas de amostras (ou quantidade)
+const amostras = n => typeof n === 'number' ? Array.from({ length: n + 1 }, (_, i) => i / n) : n;
+// células com borda fina: usado em vitrais, placas e rachaduras
+const celulas = (n, b = .1) => { const o = []; for (let i = 0; i < n; i++) o.push(i / n, (i + b) / n, (i + .5) / n, (i + 1 - b) / n); o.push(1); return o; };
+function grade(us, vs, pos, cor, o = {}) {
+  us = amostras(us); vs = amostras(vs); const g = novo(), e = 1e-3, lado = o.vira ? -1 : 1, w = us.length;
+  for (const v of vs) for (const u of us) {
+    const p = pos(u, v), a = pos(min(1, u + e), v), b = pos(max(0, u - e), v), c = pos(u, min(1, v + e)), d = pos(u, max(0, v - e));
+    let n = cruz([a[0] - b[0], a[1] - b[1], a[2] - b[2]], [c[0] - d[0], c[1] - d[1], c[2] - d[2]]);
+    if (abs(n[0]) + abs(n[1]) + abs(n[2]) < 1e-13) n = [0, lado, 0]; n = nrm(n);
+    const k = cor(u, v); vert(g, p, [n[0] * lado, n[1] * lado, n[2] * lado], k[0], k[1] || 0, k[2] || 0);
+  }
+  for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < w - 1; i++) {
+    const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
+    if (o.vira) g.i.push(a, c, b, b, c, d); else g.i.push(a, b, c, b, d, c);
+  }
+  if (o.dupla) { // folha fina visível dos dois lados
+    const q = o.dupla, n0 = g.p.length / 3, ni = g.i.length;
+    for (let i = 0; i < n0; i++) vert(g, [g.p[i * 3] - g.n[i * 3] * q, g.p[i * 3 + 1] - g.n[i * 3 + 1] * q, g.p[i * 3 + 2] - g.n[i * 3 + 2] * q], [-g.n[i * 3], -g.n[i * 3 + 1], -g.n[i * 3 + 2]], [g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]], g.a[i * 2], g.a[i * 2 + 1]);
+    for (let i = 0; i < ni; i += 3) g.i.push(g.i[i + 1] + n0, g.i[i] + n0, g.i[i + 2] + n0);
+  }
+  return g;
+}
+const bola = (x, y, z, rx, ry, rz, cor, o = {}) => mov(grade(o.lados || 12, o.voltas || 8,
+  (u, v) => [-sin(v * PI) * cos(u * 2 * PI), cos(v * PI), sin(v * PI) * sin(u * 2 * PI)],
+  (u, v) => [o.base ? mc(cor, o.base, ss(.3, .8, v)) : cor, o.brilho || 0, o.verniz || 0], { vira: true }), { t: [x, y, z], r: o.r, s: [rx, ry, rz] });
+
+// tubo ao longo de pontos [x,y,z,raio]; cor(f) recebe a fração 0..1 do comprimento
+function tubo(pts, cor, o = {}) {
+  const n = o.n || (pts.length - 1) * 4, L = o.lados || 7, g = novo(), P = [], cr = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  for (let i = 0; i <= n; i++) {
+    const f = i / n * (pts.length - 1), k = min(pts.length - 2, floor(f)), t = f - k, q = j => pts[lim(k + j, 0, pts.length - 1)];
+    P.push([0, 1, 2, 3].map(a => o.reto ? mix(q(0)[a], q(1)[a], t) : cr(q(-1)[a], q(0)[a], q(1)[a], q(2)[a], t)));
+  }
+  let N = null; const cf = typeof cor === 'function' ? cor : () => [cor, o.brilho || 0, o.verniz || 0];
+  for (let i = 0; i <= n; i++) {
+    const a = P[max(0, i - 1)], b = P[min(n, i + 1)], T = nrm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    if (!N) N = nrm(cruz(T, abs(T[1]) < .9 ? [0, 1, 0] : [1, 0, 0]));
+    const d = N[0] * T[0] + N[1] * T[1] + N[2] * T[2]; N = nrm([N[0] - T[0] * d, N[1] - T[1] * d, N[2] - T[2] * d]);
+    const B = cruz(T, N), k = cf(i / n), r = max(.0005, P[i][3]);
+    for (let j = 0; j <= L; j++) {
+      const w = j / L * 2 * PI, c = cos(w), s = sin(w), v = [N[0] * c + B[0] * s, N[1] * c + B[1] * s, N[2] * c + B[2] * s];
+      vert(g, [P[i][0] + v[0] * r, P[i][1] + v[1] * r, P[i][2] + v[2] * r], v, k[0], k[1] || 0, k[2] || 0);
+    }
+  }
+  for (let i = 0; i < n; i++) for (let j = 0; j < L; j++) { const a = i * (L + 1) + j, b = a + 1, c = a + L + 1, d = c + 1; g.i.push(a, b, c, b, d, c); }
+  return g;
+}
+// pena / lâmina angular: losango com nervura, aponta para +y, face em +z
+function pena(l, w, c1, c2, o = {}) {
+  const g = novo(), m = o.meio || .45, b = [0, 0, 0], e = [-w, l * m, 0], d = [w, l * m, 0], t = [0, l, 0], f = [0, l * m, w * .4], k = [0, l * m, -w * .28], cm = mc(c1, c2, .4), gl = o.brilho || 0, ga = o.brilhoBase || 0;
+  const tri = (A, B, C, ca, cb, cc, s) => { const n = nrm(cruz([B[0] - A[0], B[1] - A[1], B[2] - A[2]], [C[0] - A[0], C[1] - A[1], C[2] - A[2]])), q = (p, c) => vert(g, p, n, lin(c).map(x => x * s), p === t ? gl : mix(ga, gl, p === b ? 0 : .35), o.verniz || .3), i = q(A, ca); q(B, cb); q(C, cc); g.i.push(i, i + 1, i + 2); };
+  for (const [E, D, s] of [[e, f, .92], [f, d, 1.08]]) { tri(b, D, E, c1, cm, cm, s); tri(E, D, t, cm, cm, c2, s); }
+  for (const [E, D] of [[d, k], [k, e]]) { tri(b, D, E, c1, cm, cm, .85); tri(E, D, t, cm, cm, c2, .85); }
+  return mov(g, o);
+}
+
+// ---------------------------------------------------------------- campo de distância (formas que se fundem)
+// E = elipsoide, K = cápsula cônica, linha = cadeia de cápsulas, par = dos dois lados
+const E = (x, y, z, a, b, c, cor, o = {}) => ({ t: 0, x, y, z, a, b, c, cor: lin(cor), k: .08, ...o, m: o.r ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(v => gira(v, o.r)) : null });
+const K = (x, y, z, X, Y, Z, r, r2, cor, o = {}) => { const bx = X - x, by = Y - y, bz = Z - z; return { t: 1, x, y, z, bx, by, bz, il: 1 / (bx * bx + by * by + bz * bz || 1), r, r2, cor: lin(cor), k: .08, ...o }; };
+const linha = (pts, cor, o) => pts.slice(1).map((q, i) => K(pts[i][0], pts[i][1], pts[i][2], q[0], q[1], q[2], pts[i][3], q[3], typeof cor === 'function' ? cor(i / (pts.length - 2 || 1)) : cor, o));
+const par = (...L) => L.flat().flatMap(q => [q, q.t ? { ...q, x: -q.x, bx: -q.bx } : { ...q, x: -q.x, m: q.m && q.m.map(v => [-v[0], v[1], v[2]]) }]);
+function dist(q, x, y, z) {
+  let a = x - q.x, b = y - q.y, c = z - q.z;
+  if (q.t) { const h = lim((a * q.bx + b * q.by + c * q.bz) * q.il); a -= q.bx * h; b -= q.by * h; c -= q.bz * h; return sqrt(a * a + b * b + c * c) - (q.r + (q.r2 - q.r) * h); }
+  if (q.m) { const m = q.m, u = a * m[0][0] + b * m[0][1] + c * m[0][2], v = a * m[1][0] + b * m[1][1] + c * m[1][2]; c = a * m[2][0] + b * m[2][1] + c * m[2][2]; a = u; b = v; }
+  a /= q.a; b /= q.b; c /= q.c; const k0 = sqrt(a * a + b * b + c * c); a /= q.a; b /= q.b; c /= q.c;
+  return k0 < 1e-3 ? -min(q.a, q.b, q.c) : k0 * (k0 - 1) / sqrt(a * a + b * b + c * c);
+}
+function campo(P, x, y, z) {
+  let d = 1e3;
+  for (let i = 0; i < P.length; i++) { const q = P[i], k = q.k, v = dist(q, x, y, z), h = max(k - abs(d - v), 0) / k; d = min(d, v) - h * h * k * .25; }
+  return d;
+}
+const grad = (P, x, y, z, e) => [campo(P, x + e, y, z) - campo(P, x - e, y, z), campo(P, x, y + e, z) - campo(P, x, y - e, z), campo(P, x, y, z + e) - campo(P, x, y, z - e)];
+// Malha do campo, com cor misturada, pintura e sombra de contato assada.
+// pintura: {x,y,z,a,b,c,cor,soft,brilho,verniz,par} ou {fn(x,y,z,n)->[cor,peso,brilho]}
+function molda(P, cel, tintas = [], o = {}) {
+  P = P.flat(3); const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  const inc = (c, r) => c.forEach((v, i) => { const q = r.length ? r[i] : r; lo[i] = min(lo[i], v - q); hi[i] = max(hi[i], v + q); });
+  for (const q of P) if (q.t) { inc([q.x, q.y, q.z], q.r); inc([q.x + q.bx, q.y + q.by, q.z + q.bz], q.r2); } else inc([q.x, q.y, q.z], q.m ? max(q.a, q.b, q.c) : [q.a, q.b, q.c]);
+  const fg = P.reduce((m, q) => max(m, q.k), 0) * .6; for (let i = 0; i < 3; i++) { lo[i] -= fg; hi[i] += fg; } // folga para o inchaço da fusão
+  const [ox, oy, oz] = lo.map(v => v - cel * 1.7), [nx, ny, nz] = hi.map((v, i) => ceil((v - lo[i]) / cel) + 5), f = new Float32Array(nx * ny * nz), B = 4, sy = nx, sz = nx * ny;
+  for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) { // blocos longe da superfície são pulados
+    const c = campo(P, ox + (i + 1.5) * cel, oy + (j + 1.5) * cel, oz + (k + 1.5) * cel), longe = c > cel * 5.5 || c < -cel * 11;
+    for (let n = k; n < min(nz, k + B); n++) for (let b = j; b < min(ny, j + B); b++) for (let a = i; a < min(nx, i + B); a++) f[a + b * sy + n * sz] = longe ? c : campo(P, ox + a * cel, oy + b * cel, oz + n * cel);
+  }
+  const g = novo(), id = new Int32Array(f.length).fill(-1), ec = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]], of = [0, 1, sy, sy + 1, sz, sz + 1, sz + sy, sz + sy + 1], aoH = o.ao || cel * 4, eixos = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (const t of tintas) if (t.r) t.m = eixos.map(v => gira(v, t.r));
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const s = i + j * sy + k * sz; let m = 0; for (let q = 0; q < 8; q++) if (f[s + of[q]] < 0) m |= 1 << q;
+    if (!m || m === 255) continue;
+    let x = 0, y = 0, z = 0, n = 0;
+    for (const [a, b] of ec) if ((m >> a & 1) !== (m >> b & 1)) { const fa = f[s + of[a]], t = fa / (fa - f[s + of[b]]); x += mix(a & 1, b & 1, t); y += mix(a >> 1 & 1, b >> 1 & 1, t); z += mix(a >> 2, b >> 2, t); n++; }
+    x = ox + (i + x / n) * cel; y = oy + (j + y / n) * cel; z = oz + (k + z / n) * cel;
+    const e = cel * .3;
+    for (let r = 0; r < 2; r++) { const G = grad(P, x, y, z, e), l2 = G[0] * G[0] + G[1] * G[1] + G[2] * G[2] || 1, d = lim(campo(P, x, y, z) * 2 * e / l2, -cel, cel); x -= G[0] * d; y -= G[1] * d; z -= G[2] * d; }
+    const N = nrm(grad(P, x, y, z, e));
+    let W = 0, c = [0, 0, 0], gl = 0, ve = 0, dm = 1e9; const ds = P.map(q => { const d = dist(q, x, y, z); dm = min(dm, d); return d; });
+    P.forEach((q, a) => { if (ds[a] > dm + .6) return; const w = exp(-(ds[a] - dm) / (q.soft || .01 + cel * .22)); W += w; for (let b = 0; b < 3; b++) c[b] += q.cor[b] * w; gl += (q.brilho || 0) * w; ve += (q.verniz || 0) * w; });
+    c = c.map(v => v / W); gl /= W; ve /= W;
+    for (const t of tintas) {
+      let w, tc, tg = t.brilho || 0; const tv = t.verniz;
+      if (t.fn) { const r = t.fn(x, y, z, N); if (!r) continue; tc = lin(r[0]); w = r[1]; tg = r[2] || 0; }
+      else { let q = [(t.par ? abs(x) : x) - t.x, y - t.y, z - t.z]; if (t.m) q = t.m.map(R => q[0] * R[0] + q[1] * R[1] + q[2] * R[2]); const k0 = sqrt((q[0] / t.a) ** 2 + (q[1] / t.b) ** 2 + (q[2] / t.c) ** 2), so = t.soft || .12; w = 1 - ss(1 - so, 1 + so, k0); tc = lin(t.cor); }
+      w *= t.peso || 1; if (w <= 0) continue; c = c.map((v, a) => mix(v, tc[a], w)); gl = mix(gl, tg, w); if (tv != null) ve = mix(ve, tv, w);
+    }
+    const ao = mix(.5, 1, ss(0, .95, campo(P, x + N[0] * aoH, y + N[1] * aoH, z + N[2] * aoH) / aoH)) * mix(.86, 1.05, N[1] * .5 + .5), qa = mix(ao, 1, lim(gl));
+    id[s] = vert(g, [x, y, z], N, [c[0] * qa, c[1] * qa, c[2] * qa], gl, ve);
+  }
+  const face = (a, b, c, d, v) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (v) g.i.push(a, b, c, a, c, d); else g.i.push(a, c, b, a, d, c); };
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const s = i + j * sy + k * sz, q = f[s] < 0;
+    if (q !== f[s + 1] < 0) face(id[s], id[s - sy], id[s - sy - sz], id[s - sz], q);
+    if (q !== f[s + sy] < 0) face(id[s], id[s - sz], id[s - sz - 1], id[s - 1], q);
+    if (q !== f[s + sz] < 0) face(id[s], id[s - 1], id[s - 1 - sy], id[s - sy], q);
+  }
+  return g;
+}
+// lança um raio e devolve o ponto na superfície: rosto e adereços ficam colados no corpo
+function toca(P, o, d) { let t = 0; for (let i = 0; i < 80; i++) { const v = campo(P, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t); if (v < 1e-3) break; t += v * .75; if (t > 12) break; } return [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]; }
+const frente = (P, x, y, z0 = 3.6) => toca(P, [x, y, z0], [0, 0, -1]);
+// adesivo projetado de frente na superfície (boca, bochecha). fn(u,v)->[x,y]
+const adesivo = (P, us, vs, fn, cor, sobra = .006) => { P = P.flat(3); return grade(us, vs, (u, v) => { const [x, y] = fn(u, v), q = frente(P, x, y); q[2] += sobra; return q; }, cor, { vira: true }); };
+const disco = (cx, cy, rx, ry) => (u, v) => [cx + cos(u * 2 * PI) * rx * v, cy + sin(u * 2 * PI) * ry * v];
+// linha de sorriso colada no rosto
+const sorriso = (P, cx, cy, l, curva, r, cor) => { P = P.flat(3); const p = []; for (let i = 0; i <= 8; i++) { const k = i / 4 - 1, q = frente(P, cx + k * l, cy + curva * k * k); p.push([q[0], q[1], q[2], r * (1 - .55 * k * k)]); } return tubo(p, cor, { n: 12, lados: 5, verniz: .3 }); };
+
+// olho com anéis exatos: pupila, íris em degradê, contorno e esclera
+function olho(x, y, z, r, o = {}) {
+  const { iris = '#c9761c', iris2 = '#ffd66b', pup = .38, ir = .78, branco = '#fff6ea', gira: yaw = .2, sobe = 0, sy = 1, brilho = 0 } = o, g = novo(), L = 20, P0 = '#0c0820', AR = '#120c2a';
+  const an = [[0, P0], [pup, P0], [pup + .03, iris], [ir * .82, iris2], [ir, iris], [ir + .02, AR], [ir + .13, AR], [ir + .16, branco], [1.6, branco], [2.3, branco]];
+  an.forEach(([a, c]) => { for (let j = 0; j <= L; j++) { const w = j / L * 2 * PI, n = [sin(a) * cos(w), sin(a) * sin(w), cos(a)], ehI = c === iris2 || c === iris, k = ehI ? mix(1.25, .6, .5 + .5 * sin(w)) : mix(1, .62, ss(0, 1, sin(w) * sin(a))); vert(g, n.map(v => v * r), n, lin(c).map(v => v * k), ehI ? brilho : 0, 1); } });
+  for (let i = 0; i < an.length - 1; i++) for (let j = 0; j < L; j++) { const a = i * (L + 1) + j, c = a + L + 1; g.i.push(a, c, a + 1, a + 1, c, c + 1); }
+  const e = mov(g, { r: [-sobe, yaw, 0] }), cx = yaw * .7;
+  const pt = (a, b, s) => { const v = nrm([a, b, 1]); return bola(v[0] * r * .955, v[1] * r * .955, v[2] * r * .955, r * s, r * s, r * s * .42, '#ffffff', { lados: 8, voltas: 5, brilho: 1.1, r: [-b * .8, a * .8, 0] }); };
+  // brilho no mesmo lado para os dois olhos (o espelhamento é tratado por olhos())
+  return { base: mov(e, { t: [x, y, z], s: [1, sy, 1] }), luz: l => mov(junta([pt(cx * l - .34, .46 + sobe * .5, .2), pt(cx * l + .3, -.34 + sobe * .5, .1)]), { t: [x * l, y, z], s: [1, sy, 1] }) };
+}
+const olhos = (...a) => { const q = olho(...a); return junta([q.base, espelha(q.base), q.luz(1), q.luz(-1)]); };
+
+// ---------------------------------------------------------------- montagem do esqueleto
+function Rig(extra) {
+  const B = {}, ord = [], R = {
+    osso(n, pai, piv, ...gs) { B[n] = { n, pai, piv, gs, esc: 1 }; ord.push(n); return R; },
+    par(n, pai, piv, ...gs) { const g = junta(gs), d = typeof pai === 'string'; R.osso(n + 'E', d ? pai : pai[0], piv, g); R.osso(n + 'D', d ? pai : pai[1], [-piv[0], piv[1], piv[2]], espelha(g)); return R; },
+    // pálpebras dos dois olhos em duas malhas: giram no eixo que atravessa os olhos.
+    // inclina > 0 = olhar meigo; < 0 = olhar bravo
+    palpebras(pai, x, y, z, r, cor, o = {}) {
+      const casca = c => grade(14, 6, (u, v) => { const a = u * 2 * PI, b = v * PI / 2; return [-sin(b) * cos(a) * r, cos(b) * r, sin(b) * sin(a) * r]; }, (u, v) => [mc(c, '#1a1236', v > .95 ? .8 : 0), 0, .15], { vira: true });
+      const sy = o.sy || 1, f = (g, k) => junta([mov(g, { r: [0, 0, k], t: [x, y / sy, z] }), mov(g, { r: [0, 0, -k], t: [-x, y / sy, z] })]);
+      R.osso('palpS', pai, [0, y, z], f(casca(cor), -(o.inclina || 0))); R.osso('palpI', pai, [0, y, z], f(mov(casca(o.corBaixo || cor), { s: [1, -1, 1] }), 0));
+      for (const n of ['palpS', 'palpI']) { B[n].esc = sy; B[n].fino = 1; }
+      return R;
+    },
+    // aumenta alguns ossos em torno de um ponto (proporção de cabeça, por exemplo)
+    escala(ns, c, k) { const f = p => p.map((v, i) => c[i] + (v - c[i]) * k); for (const n of ns) { const b = B[n], y = b.esc, d = [c[0], c[1] / y, c[2]]; b.gs = [mov(junta(b.gs), { s: k, t: d.map(v => v - v * k) })]; b.piv = f(b.piv); } return R; },
+    halo(osso, p, cor, tam, op = .5) { (R.halos = R.halos || []).push({ osso, p, cor, tam, op }); return R; },
+    B, ord, ...extra
+  };
+  return R.osso('raiz', null, [0, 0, 0]);
+}
+
+// ---------------------------------------------------------------- material único por criatura
+// brilho próprio, verniz, contorno de luz e clarão de dano no mesmo shader
+function material(T) {
+  const u = { uPulso: { value: 1 }, uFlash: { value: 0 }, uRim: { value: new T.Color(.34, .27, .36) } }, m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: 0 });
+  m.userData.u = u;
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = 'attribute vec2 aux;varying vec2 vAux;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAux=aux;');
+    s.fragmentShader = 'varying vec2 vAux;uniform float uPulso,uFlash;uniform vec3 uRim;\n' + s.fragmentShader
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.2,vAux.y);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=diffuseColor.rgb*(vAux.x*uPulso+.05)+uRim*rim*(diffuseColor.rgb+.12)*(1.-min(vAux.x,1.))+vec3(1.,.82,.66)*uFlash;diffuseColor.rgb*=1.-.7*min(vAux.x,1.);');
+  };
+  return m;
+}
+let texHalo;
+function haloTex(T) { if (texHalo) return texHalo; const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.3, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return texHalo = new T.CanvasTexture(c); }
+
+const DEF = {};
+
+// ================================================================ corpo humano paramétrico (autoria em 1,75 de altura)
+const onda = (s, v, f = 0) => sin(s.t * v + f + s.sem * 6);
+const anel = (y, rx, rz, r, cor, o = {}) => tubo(Array.from({ length: 21 }, (_, i) => { const a = i / 20 * 2 * PI; return [sin(a) * rx + (o.x || 0), y + (o.cai || 0) * cos(a) + (o.onda || 0) * sin(a * 5), cos(a) * rz + (o.z || 0), r]; }), cor, { n: 28, lados: o.lados || 6, verniz: o.verniz || .1, brilho: o.brilho || 0 });
+const lado = (P, l) => l > 0 ? P : P.map(q => [-q[0], q[1], q[2]]);
+// tecido aberto (saia, casaco, capa): do anel de cima ao de baixo, com pregas; arco < 1 deixa a frente aberta
+const pano = (y0, y1, a0, b0, a1, b1, c1, c2, o = {}) => grade(o.nu || 30, [0, .12, .3, .5, .7, .88, .95, 1], (u, v) => { const arco = o.arco || 1, w = arco === 1 ? u * 2 * PI : PI + (u - .5) * 2 * PI * arco, k = pow(v, o.curva || .8), d = 1 + (o.prega == null ? .06 : o.prega) * v * cos(w * (o.n || 9)); return [sin(w) * mix(a0, a1, k) * d, mix(y0, y1, v) + (o.barra || 0) * v * cos(w * (o.n || 9)), cos(w) * mix(b0, b1, k) * d + (o.z || 0) * v]; }, (u, v) => { const f = o.faixa && v > .84; return [f ? o.faixa : o.lista && floor(v * 7) % 2 ? c2 : mc(c1, c2, o.lista ? 0 : v * .8), f ? o.brilho || 0 : 0, .1]; }, { vira: true, dupla: .014 });
+// ferramentas que contam o ofício
+const gancho = (x, y, z, s, cor = '#c4703a') => tubo([[x, y, z, .016 * s], [x, y + .1 * s, z, .015 * s], [x + .07 * s, y + .17 * s, z, .014 * s], [x + .13 * s, y + .1 * s, z, .012 * s], [x + .1 * s, y + .05 * s, z, .004]], cor, { n: 14, lados: 6, verniz: .8 });
+const lampiao = (x, y, z, r, cor = '#ffbe45') => [bola(x, y, z, r * .74, r, r * .74, cor, { brilho: 1.25, base: '#ff8420', lados: 12, voltas: 8, verniz: .8 }), bola(x, y + r * .95, z, r * .72, r * .3, r * .72, '#9a5426', { verniz: .8 }), bola(x, y - r * .95, z, r * .72, r * .24, r * .72, '#9a5426', { verniz: .8 }), [0, 1, 2, 3].map(i => { const a = i * PI / 2 + PI / 4; return tubo([[x + sin(a) * r * .6, y + r * .9, z + cos(a) * r * .6, r * .07], [x + sin(a) * r * .92, y, z + cos(a) * r * .92, r * .07], [x + sin(a) * r * .6, y - r * .9, z + cos(a) * r * .6, r * .07]], '#9a5426', { n: 6, lados: 5, verniz: .8 }); }), tubo([[x - r * .5, y + r * 1.15, z, r * .07], [x, y + r * 1.75, z, r * .08], [x + r * .5, y + r * 1.15, z, r * .07]], '#9a5426', { n: 10, lados: 5, verniz: .8 })];
+// cabelo crespo ou cacheado: cachos espalhados sobre um elipsoide
+const cachos = (x, y, z, a, b, c, r, n, cor, filtro) => Array.from({ length: n }, (_, i) => { const h = 1 - 2 * (i + .5) / n, q = sqrt(1 - h * h), w = i * 2.39996; return [x + cos(w) * q * a, y + h * b, z + sin(w) * q * c, i]; }).filter(p => !filtro || filtro(p)).map(p => E(p[0], p[1], p[2], r * (1 + .18 * sin(p[3] * 5.1)), r, r, cor, { k: r * .5, verniz: .25 }));
+
+function gente(o) {
+  const r = Rig({ height: 1.75 * (o.tam || 1), tam: o.tam || 1, boca: [0, 1.4, .2], cor: o.cor || '#ffbe45', pers: { curva: 0, ritmo: 1, gesto: 1, cima: -.8, sob: 0, ...o.pers }, ...(o.rig || {}) });
+  const { pele, cabelo, L = 1, B = 1, Q = 1, G = 1, camisa, calca, bota } = o, P2 = mc(pele, '#ff5a4a', .22), CS = mc(pele, '#2a0f14', .62);
+  const cl = .03;
+  r.osso('quadril', 'raiz', [0, .8, 0], molda([E(0, .81, 0, .148 * Q, .11, .118 * Q, calca), par(K(.075 * Q, .77, 0, .095, .66, 0, .088 * G, .08 * G, calca, { k: .06 }))], cl), (o.noQuadril || (() => []))());
+  // tronco
+  const tr = [E(0, 1.1, -.005, .165 * L, .15, .112 * L, camisa), E(0, .94, .005 + (B - 1) * .07, .142 * B, .14, .112 * B, camisa, { k: .1 }), par(E(.145 * L, 1.195, -.005, .066, .052, .062, camisa, { k: .06 })), o.busto ? par(E(.066, 1.085, .075, .07, .066, .055, camisa, { k: .05 })) : [], (o.maisTronco || [])];
+  r.osso('tronco', 'quadril', [0, .86, 0], molda(tr, cl, o.tintaTronco || []), (o.noTronco || (() => []))(tr.flat(3)));
+  // cabeça e rosto
+  const { nariz = 1, cilio = o.busto ? 1 : .55, labio = 1, queixo = 1, bochecha = 1, olho: ol = {} } = o, ey = 1.492, ex = .073, er = .046 * (o.olhao || 1);
+  const cab = [E(0, 1.53, -.012, .172, .18, .178, pele), E(0, 1.425, .03, .128 * bochecha, .115, .128, pele, { k: .07 }), E(0, 1.342, .08, .055 * queixo, .042, .052, pele, { k: .06 }), par(E(.086, 1.425, .095, .052 * bochecha, .046, .046, pele, { k: .05 })), par(E(.172, 1.475, -.01, .024, .046, .03, pele, { k: .02, r: [0, .3, -.1] })), K(0, 1.505, .158, 0, 1.45, .196, .015, .026 * nariz, pele, { k: .045 }), par(E(.02 * nariz, 1.442, .18, .017 * nariz, .015, .019, pele, { k: .034 })), K(0, 1.2, -.012, 0, 1.38, 0, .064 * (o.pescoco || 1), .062, pele, { k: .05 })], cf = cab.flat(3);
+  const fios = (o.cabelos || []).flat(3), by = 1.368;
+  r.osso('cabeca', 'tronco', [0, 1.3, -.005], molda(cab, .02, [{ x: .098, y: 1.43, z: .14, a: .038, b: .026, c: .06, cor: P2, par: 1, soft: .6, peso: .5 }, { x: 0, y: 1.447, z: .215, a: .024, b: .018, c: .02, cor: P2, soft: .6, peso: .35 }, ...(o.tintaRosto || [])], { ao: .05 }),
+    fios.length ? molda(fios, o.celCabelo || .026, o.tintaCabelo || []) : [],
+    olhos(ex, ey, .128, er, { sy: 1.2, gira: .22, iris: '#3c1c10', iris2: '#8f5226', pup: .46, ir: .92, branco: '#fff4e8', ...ol }),
+    sorriso(cf, 0, by, .048, (o.canto == null ? .016 : o.canto), .0085 * labio, mc(pele, '#8a1f35', .6)), labio > 1.05 ? sorriso(cf, 0, by - .016, .028, .008, .009 * labio, mc(pele, '#d0485a', .42)) : [],
+    (o.noRosto || (() => []))(cf));
+  r.palpebras('cabeca', ex, ey, .128, er * 1.085, mc(pele, '#3a1420', .12), { sy: 1.2, inclina: o.olhar || 0 });
+  // cílio preso na borda da pálpebra: acompanha a piscada
+  { const R = er * 1.1, l = dois(tubo([-1.15, -.6, 0, .6, 1.15, 1.5].map((a, i) => [ex + sin(a) * R * (i > 4 ? 1.22 : 1), ey / 1.2 + (i > 4 ? .008 : i > 3 ? .003 : 0), .128 + cos(a) * R, [.002, .0045, .0055, .006, .0065, .001][i] * cilio]), '#1d1020', { n: 15, lados: 5 })); r.B.palpS.gs.push(l); }
+  const sy = ey + .082 + (o.sobAlta || 0), sb = [[-.042, -.006, .8], [-.012, .01, 1], [.022, .012, 1], [.048, -.004, .35]].map(([a, b, w]) => { const q = frente(cf, ex + a, sy + b); return [q[0], q[1], q[2] + .002, .0095 * w * (o.sobG || 1)]; });
+  r.par('sob', 'cabeca', [ex, sy, .15], tubo(sb, o.sobCor || cabelo, { n: 9, lados: 6 })); r.B.sobE.fino = r.B.sobD.fino = 1;
+  r.osso('boca', 'cabeca', [0, by + .004, .17], adesivo(cf, 16, [0, .5, .8, 1], disco(0, by - .012, .036, .028), (u, v) => { const q = sin(u * 2 * PI) * v; return [q > .42 ? '#fff6ea' : q < -.35 ? '#e2606a' : '#4a1626', 0, .4]; }, .007));
+  r.B.boca.fino = 1;
+  // braços: ombro, cotovelo e punho configuráveis (quem segura algo já nasce com o braço dobrado)
+  const bra = (n, l, P) => { const [S, C, W] = P, d = nrm([W[0] - C[0], W[1] - C[1], W[2] - C[2]]), at = k => [W[0] + d[0] * k, W[1] + d[1] * k, W[2] + d[2] * k], M = o.manga === 'curta' ? .55 : 1, m = o.mangaG || 1, esp = g => l > 0 ? junta([g]) : espelha(junta([g]));
+    const cm = o.corManga || camisa, meio = [mix(S[0], C[0], M), mix(S[1], C[1], M), mix(S[2], C[2], M)];
+    r.osso('braco' + n, 'tronco', lado([S], l)[0], esp([molda([K(...S, ...C, .05 * G, .04 * G, M < 1 ? pele : cm), K(...S, ...meio, .06 * G * m, .05 * G * m, cm, { k: .03 })], .026)]));
+    const pul = at(-.01), mao = at(.048), f = at(.088), g = at(.137), lat = nrm(cruz(d, [1, 0, 0])), mg = o.antebraco === 'pele' ? [] : [K(...C, ...pul, .046 * G * m, (o.punho || .04) * m, cm, { k: .02 })];
+    r.osso('ante' + n, 'braco' + n, lado([C], l)[0], esp([molda([K(...C, ...W, .041 * G, .03 * G, o.antebraco === 'pele' ? pele : cm), mg, E(...mao, .031, .038, .041, o.luva || pele, { k: .03 }), [-1.5, -.5, .5, 1.5].map(i => K(f[0] + lat[0] * i * .021, f[1] + lat[1] * i * .021, f[2] + lat[2] * i * .021, g[0] + lat[0] * i * .02, g[1] + lat[1] * i * .02 + abs(i) * .005, g[2] + lat[2] * i * .02, .0155, .0125, o.luva || pele, { k: .012 })), K(mao[0] - .012, mao[1] + .012, mao[2] + .026, f[0] - .026, f[1] + .008, f[2] + .052, .0165, .0135, o.luva || pele, { k: .016 })], .0165), (o['naMao' + n] || (() => []))(mao)]), []);
+  };
+  const S0 = [.183 * L, 1.198, -.005], rep = [S0, [.262 * L + .01, .99, -.012], [.302 * L + .012, .81, .03]];
+  bra('E', 1, o.bracoE || rep); bra('D', -1, o.bracoD || rep);
+  // pernas
+  const pe = o.pe || 1;
+  r.par('coxa', 'quadril', [.095, .76, 0], molda([K(.095, .76, 0, .1, .43, .004, .086 * G, .06 * G * (o.larga || 1), calca)], .03));
+  r.par('canela', ['coxaE', 'coxaD'], [.1, .43, .004], molda([K(.1, .43, .004, .1, .12, -.008, .058 * G, .042 * G, o.canela || calca), o.barraCalca ? [K(.1, .44, .004, .1, o.barraCalca, .004, .064 * G * (o.larga || 1), .066 * G * (o.larga || 1), calca, { k: .015 })] : [], o.cano ? K(.1, .1, -.008, .1, o.cano, -.004, .056, .062 * G, bota, { k: .02 }) : [], E(.102, .052, .045, .052 * pe, .05, .108 * pe, bota, { k: .04 }), E(.1, .07, -.02, .046, .06, .05, bota, { k: .03 })], .024, [{ fn: (x, y) => [o.sola || CS, ss(.026, .014, y)] }, ...(o.tintaPe || [])]), (o.naBota || (() => []))());
+  return r;
+}
+
+// ================================================================ DALVA E OS MORADORES
+const COBRE = '#c4703a', FIO = '#ffc23a', LUZ = '#ffbe45';
+// ---------------- DALVA: acendedora. Rolo de fio aceso e vara de gancho nas costas, lampião e martelo no cinto
+DEF.dalva = () => {
+  const PELE = '#a5643f', CAB = '#3a1c1c', COL = '#d9432b', COL2 = '#a82a2a', CRE = '#ffe3b8', CAL = '#28456e';
+  const r = gente({ pele: PELE, cabelo: CAB, camisa: COL, calca: CAL, bota: '#7a4326', cano: .26, sola: '#3a2030', L: .98, Q: 1.02, busto: 1, mangaG: 1.22, punho: .042, antebraco: 'pele', labio: 1.25, nariz: 1.1, canto: .02, olhao: 1.1, cor: LUZ,
+    pers: { cima: -.86, sob: .004, gesto: 1.1 }, celCabelo: .026, olho: { iris: '#5a2a12', iris2: '#c47a2e' },
+    // cabelo cacheado preso no alto, com testa livre e cachinhos soltos
+    cabelos: [E(0, 1.565, -.04, .184, .168, .178, CAB, { k: .03, verniz: .25 }), cachos(0, 1.56, -.03, .172, .158, .165, .042, 58, CAB, p => p[2] < .055 || p[1] > 1.66), par(cachos(.158, 1.46, .035, .014, .05, .012, .023, 5, CAB)), E(0, 1.73, -.1, .07, .05, .07, CAB, { k: .05 })],
+    tintaCabelo: [{ fn: (x, y, z, n) => ['#7a3d2a', ss(.35, .95, n[1]) * .45] }], sobG: 1.15,
+    tintaTronco: [{ x: 0, y: 1.1, z: .16, a: .05, b: .2, c: .12, cor: CRE, soft: .1 }, { fn: (x, y) => [COL2, ss(.9, .86, y) * .7] }],
+    noTronco: () => [
+      // jaqueta curta com barra dobrada, lenço dourado e alça do rolo
+      pano(1.0, .85, .152, .128, .185, .158, COL, COL2, { prega: .025, n: 7, faixa: CRE }), anel(1.262, .088, .084, .036, '#f2a72c', { cai: -.018, onda: .004 }), bola(.05, 1.225, .1, .03, .028, .024, '#f2a72c'), pena(.17, .036, '#f2a72c', '#ffd35a', { r: [PI - .1, 0, .16], t: [.055, 1.22, .112] }), pena(.13, .032, '#f2a72c', '#ffd35a', { r: [PI - .1, 0, -.18], t: [.05, 1.22, .112] }),
+      tubo([[.165, 1.235, -.03, .017], [.1, 1.2, .1, .017], [-.02, 1.05, .132, .017], [-.13, .93, .1, .017], [-.172, .9, .0, .017], [-.1, .93, -.12, .017], [.05, 1.12, -.13, .017], [.15, 1.23, -.07, .017]], '#6a3b28', { n: 34, lados: 6 }), bola(-.02, 1.05, .15, .024, .024, .01, FIO, { brilho: .6, verniz: .8, lados: 9, voltas: 6 }),
+      // rolo de fio de luz: carretel de cobre visto de trás como um sol
+      [0, 1, 2, 3].map(i => mov(anel(0, .125 - (i % 2) * .018, .125 - (i % 2) * .018, .021, FIO, { brilho: .95, lados: 7, verniz: .5 }), { r: [PI / 2, 0, i * .7], t: [0, 1.06, -.155 - i * .022] })), mov(bola(0, 0, 0, .055, .07, .055, COBRE, { verniz: .8, lados: 12 }), { r: [PI / 2, 0, 0], t: [0, 1.06, -.19] }), [0, 1, 2].map(i => mov(tubo([[0, -.14, 0, .011], [0, .14, 0, .011]], COBRE, { n: 1, lados: 6, verniz: .8 }), { r: [0, 0, i * PI / 3 + .3], t: [0, 1.06, -.245] })),
+      // vara de acendedora em diagonal, com gancho e pavio aceso
+      mov([tubo([[0, -.62, 0, .015], [0, .62, 0, .015]], '#8a5a3a', { n: 2, lados: 7 }), [-.62, -.1, .36, .6].map(y => bola(0, y, 0, .022, .026, .022, COBRE, { verniz: .8, lados: 8, voltas: 5 })), gancho(0, .6, 0, 1.25), bola(0, .755, 0, .034, .05, .034, '#ffd268', { brilho: 1.3, lados: 9, voltas: 7 })], { r: [.06, 0, .62], t: [.02, 1.07, -.285] })],
+    noQuadril: () => [anel(.875, .158, .132, .025, '#6a3b28', { verniz: .3 }), bola(.0, .875, .138, .034, .028, .014, COBRE, { verniz: .9 }), molda([E(-.115, .83, .1, .05, .055, .032, '#7f4a30')], .022), bola(-.115, .85, .134, .012, .012, .008, COBRE, { verniz: .9, lados: 7, voltas: 5 }), tubo([[.07, .87, .13, .006], [.11, .82, .15, .006], [.15, .87, .1, .006]], FIO, { brilho: .8, lados: 5 })],
+    naBota: () => [anel(.265, .072, .068, .017, CRE, { x: .1 }), tubo([[.07, .1, .105, .006], [.1, .115, .11, .006], [.13, .1, .105, .006]], FIO, { lados: 5, brilho: .4 })]
+  });
+  const M = [.243, .93, .012];
+  r.par('punho', ['anteE', 'anteD'], [.262, .99, -.012], anel(0, .052, .052, .019, CRE).p ? mov(anel(0, .05, .05, .02, CRE), { r: [.18, 0, .2], t: [.272, .95, -.004] }) : []); // manga dobrada
+  // coque de cachos amarrado com fio de luz (balança)
+  r.osso('coque', 'cabeca', [0, 1.72, -.1], molda([E(0, 1.83, -.14, .115, .1, .11, CAB, { k: .04 }), cachos(0, 1.835, -.145, .118, .1, .115, .05, 34, CAB), K(0, 1.72, -.09, 0, 1.8, -.13, .06, .07, CAB)], .028, [{ fn: (x, y, z, n) => ['#7a3d2a', ss(.3, .95, n[1]) * .5] }]), mov(anel(0, .078, .078, .016, FIO, { brilho: 1.1 }), { r: [-.45, 0, 0], t: [0, 1.738, -.105] }), tubo([[.05, 1.735, -.16, .009], [.1, 1.66, -.2, .008], [.09, 1.58, -.215, .004]], FIO, { brilho: 1, lados: 5 }));
+  r.osso('lampiao', 'quadril', [.185, .84, .0], tubo([[.17, .87, 0, .009], [.2, .85, 0, .009], [.205, .81, 0, .009]], '#6a3b28', { n: 4, lados: 5 }), lampiao(.208, .69, 0, .066)); r.halo('lampiao', [.208, .69, 0], '#ff9a30', .62, .42);
+  r.osso('martelo', 'quadril', [-.175, .86, -.03], tubo([[-.185, .9, -.04, .013], [-.2, .63, -.05, .014]], '#9a6840', { n: 2, lados: 7 }), tubo([[-.185, .905, -.115, .026], [-.185, .905, -.1, .034], [-.185, .905, -.045, .024], [-.185, .905, .02, .03], [-.185, .905, .03, .004]], '#8d93ad', { n: 8, lados: 8, reto: 1, verniz: .9 }), bola(-.185, .905, -.116, .025, .025, .004, '#aab0c8', { verniz: .9, lados: 8, voltas: 5 }));
+  r.halo('tronco', [0, 1.06, -.26], '#ffab2e', .75, .22);
+  r.extra = (b, s) => { b.coque.rotation.set(s.passada * .12 + onda(s, 1.7) * .02 - s.fes * s.pulo * .2, 0, onda(s, 1.2) * .03 + sin(s.ph) * .08 * s.mv); b.lampiao.rotation.set(sin(s.ph + .6) * .35 * s.mv + onda(s, 1.9) * .04, 0, .06 + abs(sin(s.ph)) * .16 * s.mv + s.fes * .2); b.martelo.rotation.set(sin(s.ph + 3) * .16 * s.mv, 0, -.04 * s.mv); };
+  return r;
+};
+// ---------------- DONA CIDÁLIA: a acendedora de antes. A velha vara virou bengala; turbante e xale
+DEF.cidalia = () => {
+  const PELE = '#6f3f29', CAB = '#efe9ee', AM = '#f0b02e', XA = '#6b3f9a', XA2 = '#a86fd0', SA = '#2d5f7c';
+  const r = gente({ tam: .87, pele: PELE, cabelo: CAB, camisa: '#f4e3cf', calca: SA, canela: PELE, bota: '#8a3b44', L: .98, B: 1.2, Q: 1.22, G: 1.08, busto: 1, labio: 1.2, nariz: 1.3, bochecha: 1.06, canto: .024, sobCor: '#d9cfd6', cor: AM,
+    pers: { curva: .1, ritmo: .8, gesto: .7, cima: -.55, passo: .8, saia: 1, prende: 'D' }, olhar: .14, olho: { iris: '#3a1c10', iris2: '#8a4f28' },
+    cabelos: [par(cachos(.145, 1.53, .02, .035, .07, .05, .026, 9, CAB)), E(0, 1.49, -.07, .168, .08, .125, CAB, { k: .03 }), cachos(0, 1.46, -.12, .12, .06, .05, .03, 16, CAB)], celCabelo: .022,
+    tintaRosto: [{ fn: (x, y, z) => [mc(PELE, '#2a0f14', .5), z > .1 ? max(1 - ss(.004, .012, abs(sqrt((abs(x) - .045) ** 2 + (y - 1.41) ** 2) - .052)) * 1, 0) * (abs(x) > .062 && y < 1.44 && y > 1.375 ? .45 : 0) : 0] }],
+    noRosto: () => [
+      // turbante de nó alto com fita acesa
+      molda([E(0, 1.625, -.045, .19, .13, .19, AM, { k: .04 }), E(0, 1.74, -.06, .12, .09, .12, AM, { k: .06 }), par(E(.05, 1.82, .0, .062, .04, .04, AM, { k: .04, r: [0, 0, .5] })), E(0, 1.79, .03, .035, .035, .03, AM, { k: .02 })], .03, [{ fn: (x, y, z) => ['#d9732a', ss(.25, .4, abs((((y * 9 + abs(x) * 5) % 1) + 1) % 1 - .5)) * .8] }]), mov(anel(0, .186, .184, .012, '#ffd268', { brilho: .5 }), { r: [-.16, 0, 0], t: [0, 1.6, -.04] }),
+      dois([bola(.18, 1.415, .0, .016, .024, .016, AM, { verniz: .9, brilho: .3, lados: 8 })])],
+    noTronco: () => [
+      pano(1.275, .92, .1, .09, .26, .2, XA, XA2, { prega: .05, n: 11, barra: .015, faixa: '#ffd9a0', curva: .55 }), anel(1.262, .1, .092, .028, XA2, { cai: -.012 }), bola(0, 1.2, .135, .03, .034, .014, AM, { brilho: .6, verniz: .9 })],
+    noQuadril: () => [pano(.92, .2, .175, .15, .27, .25, SA, '#1f4562', { prega: .07, n: 9, faixa: AM, curva: 1 })],
+    bracoD: [[.18, 1.198, -.005], [.255, 1.02, .02], [.27, .98, .2]],
+    naMaoD: m => [mov([tubo([[0, -.955, 0, .017], [0, .06, 0, .016]], '#8a5a3a', { n: 3, lados: 7 }), bola(0, -.94, 0, .024, .02, .024, '#5a3a48', { lados: 8, voltas: 5 }), bola(0, .06, 0, .024, .026, .024, COBRE, { verniz: .9, lados: 8, voltas: 5 }), gancho(0, .05, 0, 1.1)], { t: [m[0], m[1], m[2] + .01], r: [0, PI / 2, 0] })]
+  });
+  return r;
+};
+// ---------------- SEU NONATO: padeiro redondo de bigode farto, gorro mole e farinha até o cotovelo
+DEF.nonato = () => {
+  const PELE = '#cf9169', CAB = '#8d8287', AV = '#f8ead4', CAM = '#4f7fb0';
+  const r = gente({ tam: .95, pele: PELE, cabelo: CAB, camisa: CAM, calca: '#5a4668', bota: '#4a3040', L: 1.14, B: 1.62, Q: 1.3, G: 1.16, pescoco: 1.55, bochecha: 1.16, nariz: 1.45, labio: 1, manga: 'longa', antebraco: 'pele', mangaG: 1.12, canto: .012, cor: '#ffcf8a', sobG: 1.5,
+    maisTronco: [E(0, .96, .06, .225, .17, .19, CAM, { k: .1 })],
+    pers: { cab: 1.2, cima: -.72, gesto: 1.1, ritmo: .9, sob: .006 }, olhar: .1,
+    cabelos: [par(cachos(.158, 1.5, -.03, .015, .06, .06, .026, 8, CAB)), E(0, 1.47, -.075, .168, .062, .118, CAB, { k: .03 }), cachos(0, 1.46, -.14, .12, .05, .03, .032, 14, CAB)],
+    noRosto: f => { const p = (x, y) => { const q = frente(f, x, y); return [q[0], q[1], q[2] + .008]; }; return [
+      molda([E(0, 1.665, -.03, .175, .05, .178, AV, { k: .03 }), E(.03, 1.735, -.05, .2, .07, .19, AV, { k: .05 }), E(.09, 1.74, -.02, .12, .055, .13, AV, { k: .05 })], .032),
+      dois(tubo([[...p(.002, 1.402), .02], [...p(.04, 1.396), .024], [...p(.082, 1.38), .017], [...p(.112, 1.392), .005]], '#a99da2', { n: 12, lados: 7 }))]; },
+    noTronco: () => [ // avental com bolso, pão e rolo
+      grade(14, 10, (u, v) => { const a = (u * 2 - 1) * mix(.62, 1.25, ss(.1, .5, v)), y = mix(1.17, .72, v), h = v < .3 ? mix(.13, .245, ss(0, .3, v)) : .245 + .022 * sin((v - .3) / .7 * PI), w = mix(.14, .262, ss(0, .45, v)); return [sin(a) * w, y, .03 + cos(a) * h]; }, (u, v) => [mc(AV, '#fffaf0', .5 + .5 * sin(u * 20) * sin(v * 17)), 0, 0], { vira: true, dupla: .012 }),
+      dois(tubo([[.075, 1.17, .14, .012], [.09, 1.245, .06, .012], [.05, 1.26, -.06, .012]], AV, { lados: 5 })), anel(.93, .252, .24, .014, AV, { z: .025 }), mov(bola(0, 0, 0, .045, .125, .042, '#d98f45', { base: '#a85e2a', lados: 10 }), { r: [.25, 0, -.35], t: [.1, .93, .29] }), mov([0, 1, 2].map(i => bola(0, i * .05 - .03, .042, .03, .008, .012, '#ffd9a0', { lados: 7, voltas: 4 })), { r: [.25, 0, -.35], t: [.1, .95, .292] }), mov(grade(10, 4, (u, v) => { const a = (u * 2 - 1) * .62; return [sin(a) * .25, mix(.9, .78, v), .045 + cos(a) * .25]; }, () => ['#ecd2ae', 0, 0], { vira: true, dupla: .01 }), {})]
+  });
+  return r;
+};
+// ---------------- QUITÉRIA: alta e apressada, com a casa inteira amarrada nas costas
+DEF.quiteria = () => {
+  const PELE = '#e3b08a', CAB = '#7a3420', VE = '#3f8a5c', VE2 = '#2b6448', TR = '#d9708a';
+  const r = gente({ tam: 1.05, pele: PELE, cabelo: CAB, camisa: '#f7dca8', calca: VE, canela: PELE, bota: '#5a3558', cano: .2, L: .92, B: .9, Q: .95, G: .88, busto: 1, labio: 1.05, nariz: .9, bochecha: .94, canto: .006, manga: 'curta', antebraco: 'pele', cor: '#ffd58a', sobAlta: .006,
+    pers: { cima: -1.0, gesto: 1.35, ritmo: 1.35, sob: .008, saia: 1, inclina: .09 }, olho: { iris: '#3f5a2a', iris2: '#9ab04a' },
+    cabelos: [E(0, 1.565, -.035, .186, .165, .183, CAB, { k: .03, verniz: .4 }), K(.09, 1.69, .06, -.13, 1.6, .115, .045, .03, CAB, { k: .04, verniz: .4 }), par(linha([[.165, 1.6, .06, .03], [.182, 1.48, .05, .022], [.175, 1.38, .06, .006]], CAB, { k: .03, verniz: .4 })), E(.02, 1.72, -.13, .09, .08, .085, CAB, { k: .03, verniz: .4 }), linha([[.06, 1.76, -.1, .03], [.14, 1.82, -.12, .015], [.19, 1.8, -.16, .004]], CAB, { k: .03 })],
+    tintaCabelo: [{ fn: (x, y, z) => ['#b0562e', ss(.3, .5, abs((((x * 13 + z * 9) % 1) + 1) % 1 - .5)) * .5] }],
+    tintaRosto: [{ fn: (x, y, z) => { const q = abs(x); return ['#b5714a', z > .1 && y > 1.42 && y < 1.462 && q > .035 && q < .125 && sin(q * 330) * sin(y * 300) > .45 ? .6 : 0]; } }],
+    noRosto: () => [tubo([[-.09, 1.71, -.18, .009], [.14, 1.75, -.09, .009], [.155, 1.753, -.083, .003]], '#ffcf4a', { n: 4, lados: 6, reto: 1 })],
+    noTronco: () => [
+      grade(10, 6, (u, v) => { const a = (u * 2 - 1) * mix(.7, 1.1, v), y = mix(1.14, .86, v); return [sin(a) * .165, y, cos(a) * mix(.135, .13, v) + (v < .5 ? .012 : 0)]; }, () => [VE, 0, .1], { vira: true, dupla: .012 }), dois(tubo([[.085, 1.13, .125, .014], [.12, 1.23, .03, .014], [.09, 1.2, -.08, .014], [.07, .95, -.11, .014]], VE2, { lados: 6 })),
+      // trouxa, tapete enrolado, panela, cadeira e abajur
+      molda([E(0, 1.1, -.29, .235, .25, .17, TR, { k: .05 }), E(.03, 1.37, -.27, .06, .055, .05, TR, { k: .06 }), par(K(.02, 1.36, -.27, .12, 1.46, -.25, .035, .014, TR, { k: .04 }))], .04, [{ fn: (x, y, z) => ['#ffd9b8', (sin(x * 38) * sin(y * 38 + z * 20) > .55) ? .85 : 0] }]),
+      mov([tubo([[-.36, 0, 0, .062], [.36, 0, 0, .062]], '#4a7fae', { n: 6, lados: 10 }), dois([mov(bola(0, 0, 0, .06, .008, .06, '#ffd58a', { lados: 12, voltas: 5 }), { r: [0, 0, PI / 2], t: [.36, 0, 0] }), anel(0, .001, .001, .001, TR), tubo([[.2, -.06, 0, .008], [.2, 0, .066, .008], [.2, .06, 0, .008], [.2, 0, -.066, .008], [.2, -.06, 0, .008]], '#ffd58a', { n: 16, lados: 5 })])], { t: [0, .84, -.3], r: [0, 0, .06] }),
+      mov([bola(0, 0, 0, .085, .085, .022, '#6d7596', { verniz: .9 }), tubo([[0, -.08, 0, .013], [0, -.22, 0, .012]], '#4a3040', { n: 2, lados: 6 })], { r: [0, -.9, .25], t: [-.235, 1.13, -.28] }),
+      mov([grade(14, 3, (u, v) => { const a = u * 2 * PI, R = mix(.05, .1, v); return [sin(a) * R, -.13 * v, cos(a) * R]; }, (u, v) => ['#ffcf7a', .8, 0], { vira: true, dupla: .01 }), tubo([[0, -.1, 0, .012], [0, -.24, 0, .012]], COBRE, { n: 2, lados: 6, verniz: .8 })], { r: [.05, 0, -.3], t: [.2, 1.5, -.3] })],
+    noQuadril: () => [pano(.9, .36, .15, .13, .25, .225, VE, VE2, { prega: .09, n: 8, faixa: '#f7dca8', curva: .9 }), anel(.89, .154, .134, .02, TR), mov(bola(0, 0, 0, .055, .06, .014, TR), { r: [0, .5, 0], t: [.12, .72, .185] })]
+  });
+  r.halo('tronco', [.23, 1.42, -.3], '#ffb050', .5, .25);
+  return r;
+};
+// ---------------- BENTO: oito anos, camisa maior que ele, joelho ralado e uma lanterninha no pescoço
+DEF.bento = () => {
+  const PELE = '#8d5435', CAB = '#241318', AM = '#ffcc3a', AZ = '#2f8fb0';
+  const r = gente({ tam: .7, pele: PELE, cabelo: CAB, camisa: AM, calca: '#c2503a', canela: PELE, larga: 1.42, bota: '#2f6f9a', L: .96, B: 1.06, Q: 1, G: .96, labio: 1.2, nariz: 1.1, bochecha: 1.12, queixo: .85, canto: .026, olhao: 1.16, manga: 'curta', antebraco: 'pele', mangaG: 1.35, cor: '#ffe27a', pe: 1.12,
+    pers: { cima: -1.0, gesto: 1.4, ritmo: 1.5, sob: .008, cab: 1.4 }, olho: { iris: '#40200f', iris2: '#a8622a' },
+    cabelos: [E(0, 1.58, -.035, .18, .15, .178, CAB, { k: .02 }), cachos(0, 1.59, -.025, .17, .145, .163, .032, 74, CAB, p => p[2] < .07 || p[1] > 1.67)], celCabelo: .024,
+    tintaTronco: [{ fn: (x, y) => [AZ, ss(.2, .3, abs((((y * 8.5) % 1) + 1) % 1 - .5))] }],
+    tintaPe: [],
+    noTronco: () => [pano(1.0, .74, .15, .125, .2, .172, AM, AM, { prega: .04, n: 6, faixa: AZ, curva: .7 }), anel(1.255, .078, .076, .017, AZ), tubo([[.07, 1.25, .04, .006], [.04, 1.13, .13, .006], [0, 1.08, .145, .006], [-.04, 1.13, .13, .006], [-.07, 1.25, .04, .006]], '#6a3b28', { n: 14, lados: 5 }), lampiao(0, 1.0, .165, .042)],
+    naBota: () => [tubo([[.06, .11, .06, .008], [.1, .125, .085, .008], [.14, .11, .06, .008]], '#ffffff', { lados: 5 })]
+  });
+  r.osso('curativo', 'coxaE', [.1, .43, 0], mov(bola(0, 0, 0, .034, .016, .012, '#ffe3c4'), { r: [0, 0, .5], t: [.1, .445, .062] }));
+  r.B.curativo.fino = 1; r.height = 1.36; r.halo('tronco', [0, 1.0, .18], '#ffb840', .5, .35);
+  return r;
+};
+// ---------------- SEU ANSELMO: carpinteiro alto, careca e de barba branca, tábuas e serrote às costas
+DEF.anselmo = () => {
+  const PELE = '#52301f', CAB = '#e6e0e4', JE = '#2f5f92', XD = '#c8543a';
+  const r = gente({ tam: 1.12, pele: PELE, cabelo: CAB, camisa: '#e9d3ae', calca: JE, bota: '#6d4630', cano: .22, L: 1.2, B: 1.16, Q: 1.08, G: 1.14, pescoco: 1.25, nariz: 1.4, labio: 1.2, queixo: 1.2, canto: .012, antebraco: 'pele', mangaG: 1.12, cor: '#ffcf7a', sobG: 1.5,
+    pers: { cima: -.62, gesto: .8, ritmo: .75, sob: 0 }, olhar: .05,
+    cabelos: [par(linha([[.158, 1.48, .03, .024], [.145, 1.39, .06, .042], [.09, 1.31, .1, .05]], CAB, { k: .04 })), E(0, 1.29, .1, .075, .062, .058, CAB, { k: .05 }), par(K(.012, 1.402, .188, .062, 1.375, .165, .016, .014, CAB, { k: .02 })), cachos(0, 1.29, .1, .1, .06, .05, .026, 22, CAB, p => p[2] > .08 && p[1] < 1.33), E(0, 1.475, -.08, .17, .05, .112, CAB, { k: .02 })], celCabelo: .022,
+    noRosto: () => [tubo([[-.182, 1.53, -.05, .0095], [-.182, 1.527, .1, .0095], [-.182, 1.526, .115, .002]], '#ffb52e', { n: 4, lados: 6, reto: 1 })],
+    noTronco: () => [ // peitilho do macacão, alças, lenço
+      grade(12, 6, (u, v) => { const a = (u * 2 - 1) * mix(.55, 1.0, v), y = mix(1.15, .86, v); return [sin(a) * mix(.17, .2, v), y, cos(a) * mix(.148, .15, v) + .003]; }, (u, v) => [v < .1 ? '#5f8fbe' : JE, 0, .1], { vira: true, dupla: .014 }), dois([tubo([[.075, 1.14, .145, .02], [.115, 1.24, .05, .02], [.1, 1.22, -.07, .02], [.04, 1.0, -.13, .02], [.03, .88, -.13, .02]], JE, { lados: 7 }), bola(.075, 1.12, .165, .018, .018, .008, COBRE, { verniz: .9, lados: 8, voltas: 5 })]), anel(1.262, .1, .092, .028, XD, { cai: -.012 }), mov(bola(0, 0, 0, .05, .045, .012, '#5f8fbe'), { t: [0, 1.03, .16] }),
+      // tábuas atadas e serrote
+      [0, 1, 2].map(i => mov(tubo([[0, -.44 - i * .04, 0, .07], [0, .46 + i * .05, 0, .07]], ['#d9a263', '#b97b45', '#e6b87a'][i], { n: 1, lados: 4 }), { s: [1, 1, .32], r: [0, 0, .5 - i * .06], t: [-.03 + i * .05, 1.1, -.16 - i * .045] })), mov(anel(0, .12, .1, .012, '#6a3b28'), { r: [0, 0, .5], t: [0, 1.1, -.2] }), tubo([[.17, 1.23, 0, .015], [.02, 1.08, .165, .015], [-.17, .92, .06, .015], [-.1, .95, -.16, .015], [.1, 1.17, -.17, .015], [.17, 1.23, 0, .015]], '#6a3b28', { n: 26, lados: 6 })],
+    noQuadril: () => [anel(.88, .172, .144, .026, '#6a3b28'), molda([E(.17, .8, .05, .05, .065, .055, '#7f4a30')], .024), tubo([[.17, .84, .04, .012], [.175, .95, .03, .012]], '#e6b87a', { n: 2, lados: 6 }), tubo([[.18, .84, .075, .012], [.19, .92, .08, .011], [.19, .935, .08, .018], [.19, .96, .08, .014]], COBRE, { n: 5, lados: 6, verniz: .8 })]
+  });
+  return r;
+};
+// ---------------- OFÉLIA: colhedora silenciosa, capa de musgo e cesto de cogumelos acesos
+DEF.ofelia = () => {
+  const PELE = '#bd7a50', CAB = '#1f1626', MU = '#3f7550', MU2 = '#24483f', VI = '#7d5aa8', CI = '#42e6d8';
+  const r = gente({ tam: .93, pele: PELE, cabelo: CAB, camisa: '#d9c2e8', calca: VI, bota: '#8a6a4a', L: .98, B: 1.16, Q: 1.18, G: 1.06, busto: 1, labio: 1.12, nariz: 1.15, bochecha: 1.12, canto: .012, cor: CI, sobAlta: -.002,
+    pers: { cima: -.42, gesto: .5, ritmo: .7, sob: .002, passo: .85, inclina: .05 }, olhar: .06, olho: { iris: '#2a1420', iris2: '#7a4a5a' },
+    // cabelo liso e longo, franja reta e um cogumelo de presilha
+    cabelos: [E(0, 1.57, -.03, .188, .168, .185, CAB, { k: .03, verniz: .6 }), [-1.5, -.5, .5, 1.5].map(i => K(i * .055, 1.69, .085, i * .068, 1.6, .15 - abs(i) * .02, .045, .02, CAB, { k: .03, verniz: .3 })), par(linha([[.165, 1.6, .02, .05], [.182, 1.42, .025, .042], [.17, 1.27, .055, .03], [.15, 1.17, .09, .012]], CAB, { k: .04, verniz: .6 })), E(0, 1.42, -.12, .15, .19, .08, CAB, { k: .06, verniz: .6 })], celCabelo: .024,
+    noRosto: () => [mov([tubo([[0, 0, 0, .012], [0, .045, 0, .012]], '#e8d8f0', { n: 2, lados: 6 }), bola(0, .05, 0, .046, .032, .046, CI, { brilho: .8, base: '#a8fff2', lados: 10, voltas: 6 })], { r: [.2, 0, -.7], t: [.155, 1.6, .06] })],
+    noTronco: () => [
+      pano(1.28, .62, .095, .088, .275, .24, MU, MU2, { prega: .06, n: 9, barra: .02, faixa: '#8fbf6a', curva: .5, arco: .84, z: -.02 }), molda([E(0, 1.245, -.075, .14, .062, .095, MU, { k: .05 }), par(K(.1, 1.255, -.02, .065, 1.215, .1, .036, .024, MU, { k: .04 }))], .03, [{ x: 0, y: 1.29, z: -.04, a: .1, b: .035, c: .08, cor: MU2, soft: .3 }]), bola(0, 1.195, .125, .026, .03, .016, CI, { brilho: .7, verniz: .9 }),
+      // cesto trançado
+      grade(22, 9, (u, v) => { const a = u * 2 * PI, R = mix(.17, .125, v) + .006 * sin(u * 22 * PI + floor(v * 9 + .01) * PI); return [sin(a) * R * 1.1, mix(1.2, .82, v), -.31 + cos(a) * R * .85]; }, (u, v) => [floor(v * 9 + .01) % 2 ? '#c08a4a' : '#9a6634', 0, .1], { vira: true, dupla: .012 }), mov(anel(1.2, .19, .15, .018, '#d9a55f'), { t: [0, 0, -.31] }), bola(0, 1.13, -.31, .17, .05, .13, '#3a5a40'),
+      [[0, 1.2, -.3, .1, CI], [.1, 1.17, -.26, .072, '#9a7bff'], [-.1, 1.18, -.33, .078, '#5fffb0'], [.05, 1.17, -.39, .066, '#5fffb0'], [-.07, 1.16, -.23, .055, '#9a7bff']].map(([x, y, z, s, c]) => [tubo([[x, y - .06, z, s * .28], [x, y + s * .4, z, s * .24]], '#efe0f5', { n: 2, lados: 7 }), bola(x, y + s * .5, z, s, s * .62, s, c, { brilho: .85, base: mc(c, '#ffffff', .4), lados: 12, voltas: 7 })]),
+      dois(tubo([[.1, 1.2, -.2, .013], [.13, 1.26, -.03, .013], [.13, 1.1, .115, .013], [.14, .92, .05, .013]], '#9a6634', { lados: 5 }))],
+    noQuadril: () => [anel(.885, .172, .146, .018, '#8fbf6a')]
+  });
+  r.halo('tronco', [0, 1.26, -.31], '#36e0d0', 1.0, .24);
+  return r;
+};
+// ---------------- GASPAR: mensageiro da torre. Uniforme ameixa impecável, bolsa cheia de avisos não lidos
+DEF.gaspar = () => {
+  const PELE = '#d59f74', CAB = '#1c1826', AM = '#4a2560', AM2 = '#7a3f8a', OU = '#ffb83a';
+  const r = gente({ tam: 1.02, pele: PELE, cabelo: CAB, camisa: AM, calca: '#2f2a52', bota: '#1f1a30', cano: .36, L: .96, B: .9, Q: .94, G: .9, labio: .95, nariz: .92, bochecha: .95, canto: -.004, cor: OU, sobAlta: .008, luva: '#fff0d8', punho: .044,
+    pers: { cima: -.92, gesto: .8, ritmo: 1.2, sob: .01, aflito: .16, prende: 'E' }, olhar: .1, olho: { iris: '#2a1618', iris2: '#7a4a35' },
+    cabelos: [E(0, 1.565, -.04, .184, .165, .178, CAB, { k: .02, verniz: .5 }), par(K(.166, 1.56, .03, .168, 1.48, .035, .026, .01, CAB, { k: .02, verniz: .5 }))],
+    noRosto: () => [ // quepe baixo com aba e distintivo aceso
+      grade(28, [0, .1, .3, .5, .55, .69, .71, 1], (u, v) => { const a = u * 2 * PI, q = v < .5 ? [.196 * sqrt(min(1, v * 2.05)), .085 - .02 * v] : [mix(.2, .183, (v - .5) * 2), mix(.072, -.03, (v - .5) * 2)]; return [sin(a) * q[0], 1.705 + q[1] + cos(a) * -.018, -.03 + cos(a) * q[0]]; }, (u, v) => [v > .7 ? OU : v > .5 ? AM2 : AM, v > .7 ? .25 : 0, .2], { vira: true, dupla: .01 }),
+      grade(14, 4, (u, v) => { const a = (u * 2 - 1) * 1.05, R = mix(.178, .265, v * cos(a * .8)); return [sin(a) * R, 1.672 - .03 * v, -.03 + cos(a) * R]; }, () => ['#241a38', 0, .9], { vira: false, dupla: -.012 }), mov([bola(0, 0, 0, .03, .036, .014, OU, { brilho: 1, verniz: .8 }), [-1, 0, 1].map(i => pena(.05, .013, OU, '#ffe39a', { r: [0, 0, i * -.6], t: [i * .014, .025, 0], brilho: .8 }))], { t: [0, 1.73, .168] })],
+    noTronco: () => [
+      pano(.98, .5, .146, .122, .215, .2, AM, AM2, { prega: .045, n: 6, faixa: OU, brilho: .2, curva: .9, arco: .9 }), anel(1.262, .083, .08, .028, AM2, { cai: -.01 }), dois([.0, 1, 2, 3].map(i => bola(.045, 1.17 - i * .075, .122 - i * .002 + (i > 1 ? .004 : 0), .013, .013, .008, OU, { verniz: .9, brilho: .25, lados: 8, voltas: 5 }))), dois([mov(bola(0, 0, 0, .062, .018, .05, OU, { verniz: .7 }), { r: [0, 0, -.18], t: [.158, 1.245, -.005] })]),
+      tubo([[-.15, 1.24, 0, .014], [-.02, 1.08, .135, .014], [.13, .9, .1, .014], [.17, .86, 0, .014], [.1, .92, -.12, .014], [-.06, 1.13, -.125, .014], [-.15, 1.24, 0, .014]], '#a8653a', { n: 30, lados: 6 })],
+    bracoE: [[.178, 1.198, -.005], [.25, 1.0, .0], [.13, .95, .165]],
+    naMaoE: m => [mov([-1, 0, 1].map(i => mov(bola(0, 0, 0, .062, .085, .004, i ? '#ffe9c4' : '#fff8ea', { lados: 4, voltas: 4 }), { r: [0, 0, PI / 4 * 0 + i * .28], t: [i * .025, .05, i * .006] })), { r: [-.35, 0, 0], t: [m[0], m[1] + .03, m[2] + .02] }), bola(m[0], m[1] + .065, m[2] + .02, .016, .016, .01, '#d8264f', { verniz: .7, lados: 8, voltas: 5 })]
+  });
+  r.osso('bolsa', 'quadril', [.18, .86, 0], molda([E(.215, .72, .0, .055, .095, .115, '#a8653a', { k: .03 })], .026, [{ fn: (x, y, z) => ['#7f4526', ss(.735, .75, y) * .85] }]), bola(.268, .73, 0, .012, .02, .02, OU, { verniz: .9, brilho: .3, lados: 8, voltas: 5 }), [0, 1, 2, 3].map(i => mov(tubo([[0, -.06, 0, .042], [0, .06, 0, .042]], ['#fff6e2', '#ffe3b5', '#fffaf0', '#ffd9c0'][i], { n: 1, lados: 4 }), { s: [.16, 1, 1], r: [(i - 1.5) * .16, .2, 0], t: [.205 + (i % 2) * .018, .815, (i - 1.5) * .045] })));
+  r.extra = (b, s) => { b.bolsa.rotation.set(sin(s.ph + .5) * .16 * s.mv, 0, .03 + s.b2 * .1 * s.mv); };
+  return r;
+};
+// ---------------- DONA ZILDA: foi embora, voltou para buscar o varal e ficou. Trança no ombro, óculos de achar defeito, lençol no braço
+DEF.zilda = () => {
+  const PELE = '#a8683f', CAB = '#2e2230', VE = '#c93f63', VE2 = '#8a2348', AV = '#fff1dc', TU = '#2f9fa8', PG = '#f0b45a', AR = '#4a3040';
+  const pregador = (x, y, z, r = [0, 0, 0]) => mov([tubo([[-.011, -.034, 0, .008], [-.007, 0, .003, .0095], [-.009, .034, 0, .006]], PG, { n: 4, lados: 5 }), tubo([[.011, -.034, 0, .008], [.007, 0, .003, .0095], [.009, .034, 0, .006]], '#d98f45', { n: 4, lados: 5 }), tubo([[-.017, .004, .004, .004], [.017, .004, .004, .004]], '#8d9ac0', { n: 1, lados: 5, verniz: .9 })], { r, t: [x, y, z] });
+  const r = gente({ tam: .99, pele: PELE, cabelo: CAB, camisa: VE, calca: '#5a2a48', canela: PELE, bota: '#e8a52e', cano: .27, L: 1.02, B: 1.14, Q: 1.16, G: 1.04, busto: 1, labio: 1.15, nariz: 1.2, bochecha: 1.05, queixo: 1.1, canto: .012, manga: 'curta', mangaG: 1.2, antebraco: 'pele', cor: '#ffd08a', sobAlta: .008, sobG: 1.2,
+    pers: { cima: -.78, gesto: 1.2, ritmo: 1.1, sob: .01, saia: 1, prende: 'E', inclina: .03 }, olhar: .06, olho: { iris: '#3a2414', iris2: '#9a6a30' },
+    // cabelo puxado para trás, mecha prateada e trança que desce pelo ombro direito dela
+    cabelos: [E(0, 1.575, -.035, .186, .162, .184, CAB, { k: .03, verniz: .45 }), par(K(.05, 1.705, .075, .15, 1.6, .075, .04, .03, CAB, { k: .035, verniz: .45 })), E(-.09, 1.47, -.12, .1, .09, .08, CAB, { k: .05, verniz: .4 }), Array.from({ length: 6 }, (_, i) => E(-.165 + (i > 2 ? .006 * i : 0) + (i % 2 ? .012 : -.012), 1.37 - i * .052, -.05 + ss(0, 4, i) * .165, .042 - i * .003, .036, .038 - i * .002, i % 2 ? CAB : '#4a3a4c', { k: .012, verniz: .4 }))], celCabelo: .021,
+    tintaCabelo: [{ fn: (x, y, z) => [TU, y > 1.44 && abs(x) < .3 && !(x < -.12 && y < 1.5) ? 1 - ss(.012, .03, abs(y - 1.628 - .39 * (z + .03))) : 0] }, { fn: (x, y, z) => ['#d9d3e2', abs(y - 1.628 - .39 * (z + .03)) > .02 && x > .015 && x < .075 && y > 1.6 && z > -.12 ? .9 * ss(.015, .028, x) * (1 - ss(.058, .075, x)) : 0] }],
+    noRosto: f => { const aro = l => { const q = frente(f, l * .073, 1.47), P = Array.from({ length: 17 }, (_, i) => { const a = i / 16 * 2 * PI; return [l * .073 + sin(a) * .054, 1.462 + cos(a) * .044, q[2] + .034 - abs(sin(a)) * .006, .0052]; }); return tubo(P, AR, { n: 24, lados: 5, verniz: .9 }); }; return [
+      aro(1), aro(-1), tubo([[-.022, 1.468, .213, .005], [0, 1.476, .222, .005], [.022, 1.468, .213, .005]], AR, { n: 6, lados: 5, verniz: .9 }), dois(tubo([[.126, 1.468, .185, .005], [.168, 1.48, .1, .0048], [.182, 1.485, -.005, .0045]], AR, { n: 8, lados: 5, verniz: .9 })),
+      mov([bola(.034, .006, 0, .038, .024, .016, TU), bola(-.03, .006, 0, .034, .022, .016, TU), bola(0, 0, .006, .015, .017, .016, '#1f6f78')], { r: [.1, .75, .25], t: [.128, 1.69, .085] }), pregador(-.13, 1.715, .06, [-.5, -.7, .9]), dois(bola(.182, 1.412, .0, .013, .017, .013, '#ffd06a', { verniz: .9, brilho: .3, lados: 8 })), anel(1.185, .035, .03, .012, TU, { x: -.137, z: .115 })]; },
+    noTronco: () => [ // peitilho do avental com pregadores na borda, corda de varal enrolada a tiracolo
+      grade(12, 6, (u, v) => { const a = (u * 2 - 1) * mix(.62, 1.05, v), y = mix(1.15, .88, v); return [sin(a) * .17, y, cos(a) * mix(.138, .142, v) + (v < .7 ? .014 : 0)]; }, (u, v) => [v < .12 ? TU : AV, 0, 0], { vira: true, dupla: .012 }), dois(tubo([[.085, 1.14, .125, .012], [.115, 1.235, .04, .012], [.09, 1.21, -.08, .012], [.03, .95, -.12, .012]], AV, { lados: 5 })),
+      [-.058, -.012, .036].map((x, i) => pregador(x, 1.13, .158 - abs(x) * .1, [-.1, x * 2, (i - 1) * .16])), anel(1.262, .092, .086, .02, VE2, { cai: -.01 }),
+      [0, 1, 2].map(i => tubo([[-.165 - i * .008, 1.235 - i * .008, -.01, .0095], [-.03 + i * .014, 1.07 - i * .018, .172 + i * .004, .0095], [.178, .9 - i * .016, .07, .0095], [.12, .92 - i * .016, -.14, .0095], [-.07 + i * .014, 1.12 - i * .014, -.145, .0095], [-.165 - i * .008, 1.235 - i * .008, -.01, .0095]], i % 2 ? '#fff3d8' : '#e8cfa0', { n: 26, lados: 5 }))],
+    noQuadril: () => [pano(.93, .33, .16, .135, .27, .245, VE, VE2, { prega: .075, n: 9, faixa: '#ffd9c0', curva: .85 }), anel(.915, .16, .137, .018, TU),
+      grade(14, 8, (u, v) => { const a = (u * 2 - 1) * mix(.95, .82, v), k = pow(v, .85); return [sin(a) * mix(.172, .292, k), mix(.92, .45, v), cos(a) * mix(.15, .266, k) + .012]; }, (u, v) => [v > .9 ? TU : AV, 0, 0], { vira: true, dupla: .01 }), grade(8, 4, (u, v) => { const a = (u * 2 - 1) * .42; return [sin(a) * .262 + .02, mix(.74, .61, v), cos(a) * .238 + .03 + .012 * sin(u * PI)]; }, (u, v) => [v < .2 ? TU : '#ffdcb0', 0, 0], { vira: true, dupla: .01 }), [-.03, .02, .07].map((x, i) => pregador(x, .75 + (i % 2) * .012, .272, [-.25, 0, (i - 1) * .2]))],
+    bracoE: [[.186, 1.198, -.005], [.262, 1.02, .015], [.215, .985, .2]],
+    naMaoE: m => [ // lençol dobrado no antebraço
+      grade(6, [0, .12, .28, .42, .47, .5, .53, .58, .72, .88, 1], (u, v) => { const k = v * 2 - 1, s = Math.sign(k) || 1, q = abs(k), z = mix(.035, .185, u), x = mix(.262, .222, u), h = q < .16 ? 0 : (q - .16) / .84; return [x + s * (q < .16 ? sin(q / .16 * PI / 2) * .062 : .062 + h * .012 + .008 * sin(u * 9 + v * 5) * h), 1.058 - (1 - cos(min(1, q / .16) * PI / 2)) * .045 - h * (s > 0 ? .33 : .27) - (u - .5) * .03, z + .01 * sin(v * 9)]; }, (u, v) => [abs(v - .5) > .44 ? '#ff9a86' : (abs(v - .5) > .38 && abs(v - .5) < .41) ? '#ff9a86' : '#fffaf2', 0, 0], { dupla: .016 })]
+  });
+  return r;
+};
+
+// ================================================================ animação de gente
+// Passos com contato real: o quadril desce até o pé mais baixo encostar no chão.
+function animar(b, s, t, move, st, r) {
+  const p = r.pers, dt = s.t == null ? 0 : lim(t - s.t, 0, .1), v = p.ritmo; s.t = t; if (st !== s.st) { s.st = st; s.t0 = t; }
+  const e = t - s.t0, seg = (n, q, k = 9) => s[n] = s[n] == null ? q : s[n] + (q - s[n]) * min(1, dt * k), mv = move == null ? (st === 'walk' || st === 'run' ? 1 : 0) : lim(move), parado = st === 'talk' || st === 'think' || st === 'cheer' || st === 'sinal';
+  seg('mv', parado ? 0 : mv, 10); seg('cor', st === 'run' ? 1 : 0, 8); seg('fal', st === 'talk' ? 1 : 0); seg('fes', st === 'cheer' ? 1 : 0, 10); seg('pen', st === 'think' ? 1 : 0, 7); seg('sin', st === 'sinal' ? 1 : 0, 13);
+  s.ph = (s.ph || 0) + dt * mix(8.2, 12.6, s.cor) * (.35 + .65 * s.mv) * (p.passo || 1) * (s.mv > .02 ? 1 : 0); s.b2 = abs(sin(s.ph)); s.passada = s.mv * (1 + s.cor);
+  const m = s.mv, c = s.cor, amp = mix(.5, .92, c) * m * (p.saia ? .72 : 1), resp = sin(t * 1.9 * v + s.sem * 6), peso = sin(t * .55 * v + s.sem * 9), olha = floor(t * .37 * v + s.sem * 5), alvo = (abs(sin(olha * 91.3)) % 1 - .5); s.vira = seg('vira', alvo, 4);
+  // festa: dois pulinhos por ciclo, com agachada antes
+  const cf = (e * 1.5 * (p.curva ? .8 : 1)) % 1, pul = st !== 'cheer' ? 0 : cf < .25 ? -sin(cf / .25 * PI) * .35 : cf < .75 ? 4 * ((cf - .25) / .5) * (1 - (cf - .25) / .5) : -sin((cf - .75) / .25 * PI) * .3; seg('pulo', pul, 34); const ag = max(0, -s.pulo), ar = max(0, s.pulo);
+  // pernas
+  let chao = 1e9; for (const [n, l] of [['E', 0], ['D', PI]]) {
+    const q = s.ph + l, f = sin(q) * amp + .06 * c * m, k = max(0, cos(q)) * mix(.75, 1.45, c) * m + .05 + ag * 1.3 + ar * .5 + (l ? .1 : 0) * max(0, -peso) * (1 - m) + (l ? 0 : .1) * max(0, peso) * (1 - m) + (p.curva ? .1 : 0), co = f + k * .5 * (m > .3 ? .3 : 1);
+    b['coxa' + n].rotation.set(-co, 0, (l ? -1 : 1) * (.02 + ar * .12)); b['canela' + n].rotation.x = k; chao = min(chao, .76 - .33 * cos(co) - .43 * cos(co - k));
+  }
+  b.quadril.position.y = b.quadril.p0.y - chao + (s.b2 * .05 * c * m) + ar * .3 * (p.curva ? .35 : 1) + resp * .003; b.quadril.position.x = peso * .012 * (1 - m);
+  b.quadril.rotation.set(mix(.03, .16, c) * m, sin(s.ph) * -.13 * m, peso * .025 * (1 - m) + sin(s.ph) * .035 * m);
+  b.tronco.rotation.set((p.curva || 0) + (p.inclina || 0) + .1 * c * m + ag * .25 - ar * .08 + resp * .012 + s.pen * .03 + s.fal * .03 * onda(s, 1.7 * v), sin(s.ph) * .22 * m + s.fal * onda(s, 1.1 * v) * .06, -peso * .03 * (1 - m)); const infl = 1 + resp * .008; b.tronco.scale.set(infl, 1, infl);
+  b.cabeca.rotation.set(-(p.curva || 0) * .8 - (p.inclina || 0) - .08 * c * m + s.fal * (.05 * sin(t * 5.2 * v) + .03) - s.pen * .16 - s.fes * .16 + resp * .008, s.vira * .5 * (1 - m) * (1 - s.pen) + s.pen * .22 - sin(s.ph) * .08 * m, s.fal * onda(s, 1.4 * v, 2) * .07 + s.pen * .13 + s.vira * .08 * (1 - m) + (p.aflito || 0) * onda(s, 1.3) * .2);
+  // braços: balanço na marcha, gestos na fala, mão no queixo, braços ao alto
+  for (const [n, l] of [['E', 1], ['D', -1]]) {
+    const q = s.ph + (l > 0 ? PI : 0), pr = p.prende === n, g = pr ? .16 : 1, f = sin(q) * mix(.5, .95, c) * m * g, fa = s.fal * p.gesto * g * lim(.55 + .75 * onda(s, 1.15 * v, l * 1.4)), pe = !pr && (p.prende ? n !== p.prende : n === 'D') ? s.pen : 0, ou = !pr && !pe ? s.pen : 0, fe = s.fes * (pr ? .12 : 1), am = 1 - max(pe, fe);
+    // think: ângulos resolvidos para a mão chegar ao queixo (pe) e a outra apoiar o cotovelo (ou)
+    b['braco' + n].rotation.set((-f - .02 * resp - fa * .55) * am * (1 - ou) - pe * .99 - ou * .58 - fe * (2.75 + .12 * sin(t * 13 + l)), -l * (fa * .25 * am * (1 - ou) + pe * .62 + ou * .18), l * ((.05 + .02 * resp + .06 * m + fa * .12) * am * (1 - ou) * (pr ? .3 : 1) + fe * .3 - pe * .55 - ou * .67));
+    b['ante' + n].rotation.set((-(.14 + mix(.18, 1.25, c) * m) * g - fa * (1.05 + .3 * sin(t * 4.6 * v + l))) * am * (1 - ou) - pe * (1.77 + .05 * sin(t * 2.2)) - ou * .32 - fe * (.25 + .2 * sin(t * 13 + l)), 0, -l * (fa * .1 * am + pe * .32 + ou * .79));
+  }
+  if (s.sin > .01) { const q = s.sin; b.bracoD.rotation.x = mix(b.bracoD.rotation.x, -2.55, q); b.bracoD.rotation.z = mix(b.bracoD.rotation.z, -.22, q); b.anteD.rotation.x = mix(b.anteD.rotation.x, -.25, q); b.cabeca.rotation.x -= .16 * q; } // braço ao alto com a luz
+  // rosto: piscar irregular, olhar que acompanha a emoção, sobrancelhas e boca
+  const bl = floor(t / 2.9 + s.sem), h = abs(sin(bl * 91.7 + s.sem * 13)) % 1, tb = ((t / 2.9 + s.sem) % 1) * 2.9 - .3 - h * 1.5, pz = x => x > 0 && x < .2 ? 1 - abs(x - .1) / .1 : 0, pi = lim(max(pz(tb), h > .72 ? pz(tb - .3) : 0) * 1.5);
+  b.palpS.rotation.x = mix(p.cima - .2 - s.fes * .05 + s.pen * .08, .16, pi); b.palpI.rotation.x = -mix(-1.2 + s.fes * 1.05 + s.fal * .22, -.12, pi);
+  const enf = s.fal * max(0, onda(s, 2.3 * v)) * .016; for (const [n, l] of [['sobE', 1], ['sobD', -1]]) { b[n].position.y = b[n].p0.y + p.sob + s.fes * .018 + enf + s.pen * (l > 0 ? .02 : -.004) - pi * .004; b[n].rotation.z = l * (-(p.aflito || 0) - s.fes * .1 + s.pen * (l > 0 ? .02 : -.12)); }
+  const silaba = abs(sin(t * 10.5) * sin(t * 6.7 + s.sem * 4)) * (sin(t * 1.9 + s.sem) > -.75 ? 1 : 0), a = max(s.fal * lim(silaba * 1.25), s.fes * (.85 + .15 * sin(t * 9)), c * m * .22 * (.5 + .5 * sin(s.ph))); b.boca.visible = a > .08; b.boca.scale.set(mix(.72, 1.35, max(a * .45, s.fes)), max(.05, a * (1 + .35 * s.fes)), 1);
+  if (r.extra) r.extra(b, s);
+}
+
+// ================================================================ fábrica
+const cache = {};
+function preparar(T, id) {
+  if (cache[id]) return cache[id]; const r = DEF[id]();
+  r.escala(['cabeca', 'palpS', 'palpI', 'boca', 'sobE', 'sobD', 'coque'].filter(n => r.B[n]), [0, 1.27, -.005], r.pers.cab || 1.13); // cabeça um pouco maior: rosto legível no celular
+  for (const n of r.ord) {
+    const b = r.B[n]; if (!b.gs.length) continue; const g = junta(b.gs), sy = b.esc, geo = new T.BufferGeometry(), [px, py, pz] = b.piv; b.gs = []; if (!g.i.length) continue;
+    for (let i = 0; i < g.p.length; i += 3) { g.p[i] -= px; g.p[i + 1] -= py / sy; g.p[i + 2] -= pz; }
+    for (const [k, a, q] of [['position', g.p, 3], ['normal', g.n, 3], ['color', g.c, 3], ['aux', g.a, 2]]) geo.setAttribute(k, new T.Float32BufferAttribute(a, q));
+    geo.setIndex(g.i); geo.computeBoundingSphere(); b.geo = geo; b.tri = g.i.length / 3;
+  }
+  return cache[id] = r;
+}
+function make(T, id) {
+  if (!DEF[id]) id = 'dalva'; const r = preparar(T, id), grupo = new T.Group(), mat = material(T), b = {}, s = { sem: Math.random(), st: '', t0: 0 }; let tri = 0, malhas = 0;
+  for (const n of r.ord) {
+    const d = r.B[n], o = d.geo ? new T.Mesh(d.geo, mat) : new T.Group(), pai = d.pai ? r.B[d.pai].piv : [0, 0, 0];
+    if (d.geo) { malhas++; tri += d.tri; o.castShadow = !d.fino; o.receiveShadow = !d.fino && n !== 'cabeca'; }
+    let alvo = o; if (d.esc !== 1) { alvo = new T.Group(); alvo.scale.y = d.esc; alvo.add(o); }
+    alvo.position.set(d.piv[0] - pai[0], d.piv[1] - pai[1], d.piv[2] - pai[2]); (d.pai ? b[d.pai] : grupo).add(alvo); o.name = n; o.p0 = o.position.clone(); b[n] = o;
+  }
+  b.raiz.scale.setScalar(r.tam);
+  const halos = (r.halos || []).map(h => { const m = new T.Sprite(new T.SpriteMaterial({ map: haloTex(T), color: new T.Color(h.cor).convertSRGBToLinear(), blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: h.op, fog: false })), p = r.B[h.osso].piv; m.scale.set(h.tam, h.tam, 1); m.position.set(h.p[0] - p[0], h.p[1] - p[1], h.p[2] - p[2]); b[h.osso].add(m); return { m, op: h.op }; });
+  const u = mat.userData.u, D = { id, height: r.height, mouth: new T.Vector3(...r.boca).multiplyScalar(r.tam), glow: r.cor, lamp: 1, flash: 0, bones: b, meshes: malhas, triangles: tri };
+  D.anim = (t, move, state) => { animar(b, s, t, move, state || 'idle', r); const l = D.lamp * (1 + .07 * sin(t * 3.1 + s.sem * 6)); u.uPulso.value = l; u.uFlash.value = D.flash; for (const h of halos) h.m.material.opacity = h.op * l; };
+  D.dispose = () => { mat.dispose(); halos.forEach(h => h.m.material.dispose()); };
+  grupo.userData = D; D.anim(0, 0, 'idle'); s.t = null; return grupo;
+}
+return { make, ids: Object.keys(DEF), preload: (T, id) => { for (const n of id ? [id] : Object.keys(DEF)) if (DEF[n]) preparar(T, n); } };
+})();
