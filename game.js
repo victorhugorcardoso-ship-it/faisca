@@ -139,13 +139,19 @@ Object.defineProperties(J, { regiao: { get: () => regiao }, px: { get: () => px 
 
 // ================================================================ som (só depois de um toque)
 let ac = null; const M = window.MUSIC, som = (n, k) => { if (M) M.sfx(n, k); }, vinheta = n => M ? M.sting(n) : 0, faixa = n => { if (M) n ? M.play(n) : M.stop(); };
-function ligaSom() { if (!M) return; try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {} /* toca mesmo com a chave de silencioso do iPhone */ try { if (!ac) { ac = new (self.AudioContext || self.webkitAudioContext)(); M.init(ac); M.setOn(S.som); } if (ac.state !== 'running') ac.resume(); } catch (e) {} }
-addEventListener('pointerdown', () => { if (ac && ac.state !== 'running') ligaSom(); });
-// o Safari só libera o áudio quando o dedo solta; o buffer vazio completa a liberação
-let solto = false; for (const n of ['touchend', 'pointerup', 'click']) addEventListener(n, () => { if (!ac || (solto && ac.state === 'running')) return; ligaSom(); try { const v = ac.createBufferSource(); v.buffer = ac.createBuffer(1, 1, ac.sampleRate); v.connect(ac.destination); v.start(); } catch (e) {} if (ac.state === 'running') solto = true; }, { capture: true, passive: true });
-async function testaSom() { ligaSom(); if (!ac) return 'Sem suporte'; if (!S.som) return 'Som desligado'; await Promise.race([ac.resume().catch(() => {}), new Promise(r => setTimeout(r, 600))]); if (ac.state !== 'running') return 'Bloqueado'; som('sinal'); return 'Tocando'; }
+// ---- som no iPhone: o áudio nasce só num toque completo (o dedo soltou) e um canal de mídia mudo evita o corte pela chave de silencioso
+let mudo = null; const wav = (seg, hz) => { const T = 8000, n = seg * T | 0, b = new DataView(new ArrayBuffer(44 + n)), w = (o, t) => { for (let i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); }; w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, T, true); b.setUint32(28, T, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128 + (hz ? round(70 * sin(i / T * hz * PI * 2) * min(1, i / 200, (n - i) / 200)) : 0)); return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })); };
+const tocaTag = a => { const r = a.play(); return r && r.then ? r.then(() => true, () => false) : Promise.resolve(true); };
+function ligaSom(ev) { if (!M) return; const gesto = !ev || ev.type !== 'pointerdown'; if (!gesto) return;
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+  try { if (!mudo) { mudo = document.createElement('audio'); mudo.setAttribute('playsinline', ''); mudo.loop = true; mudo.preload = 'auto'; mudo.src = wav(1, 0); } if (S.som && mudo.paused) tocaTag(mudo); } catch (e) {}
+  try { if (!ac) { ac = new (self.AudioContext || self.webkitAudioContext)(); M.init(ac); M.setOn(S.som); } if (ac.state !== 'running') { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); const v = ac.createBufferSource(); v.buffer = ac.createBuffer(1, 1, ac.sampleRate); v.connect(ac.destination); v.start(); } } catch (e) { J.erroSom = String(e && e.message || e); } }
+for (const n of ['touchend', 'click', 'keydown']) addEventListener(n, ev => { if (!ac || ac.state !== 'running' || (S.som && mudo && mudo.paused)) ligaSom(ev); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mudo) mudo.pause(); });
+async function testaSom() { ligaSom(); if (!ac) return 'Falhou: ' + (J.erroSom || 'sem suporte'); if (!S.som) return 'Som desligado'; await Promise.race([ac.resume().catch(() => {}), new Promise(r => setTimeout(r, 700))]); const a = ac.currentTime; await new Promise(r => setTimeout(r, 250)); if (ac.state !== 'running') return 'Bloqueado (' + ac.state + ')'; if (ac.currentTime === a) return 'Parado'; som('sinal'); return 'Tocando'; }
+async function testaApito() { ligaSom(); const a = document.createElement('audio'); a.setAttribute('playsinline', ''); a.src = wav(.8, 660); return await tocaTag(a) ? 'Tocando' : 'Bloqueado'; }
 const faixaRegiao = () => R === caverna ? 'gruta' : { vila: 'vila', floresta: 'floresta', corrompida: jaFoi('vesper') ? 'floresta' : 'corrompida', torre: jaFoi('vesper') ? 'titulo' : 'corrompida' }[regiao];
-Object.assign(J, { som, vinheta, faixa, ligaSom, testaSom, voltaMusica: () => faixa(faixaRegiao()) });
+Object.assign(J, { som, vinheta, faixa, ligaSom, testaSom, testaApito, voltaMusica: () => faixa(faixaRegiao()) });
 
 // ================================================================ toque e teclado
 const teclas = {}; let perdeu = 0, dedoE = null, dedoD = null; const vet = { x: 0, y: 0 }, alav = $('stick'), bola = alav.firstElementChild;
@@ -650,7 +656,7 @@ J.palcoIntro = { lamp: lampOff, gesto: v => { gesto = v; }, festeja: v => { equi
   sai() { gesto = false; parado = false; for (const e of equipe) { e.g.visible = true; e.g.userData.festa = 0; } mundo.lampP.userData.halo.scale.setScalar(5); modoDe('titulo'); arranca(); corte = 1; } };
 { const entrada = f => () => { if (window.INTRO) INTRO.encerra(); $('titulo').hidden = true; ligaSom(); f(); }; UI.titulo(SALVO.tem, entrada(() => { som('toque'); comecar(); }), entrada(() => J.recomecar())); if (window.INTRO) INTRO.criar(J); }
 document.addEventListener('visibilitychange', () => { largaToque(); /* o iPhone pode engolir o fim do toque */ if (document.hidden && podeSalvar()) salvar(); }); addEventListener('pagehide', () => { if (podeSalvar()) salvar(); });
-addEventListener('pointerdown', () => { ligaSom(); if (modo === 'titulo' && !(window.INTRO && INTRO.ativo)) faixa('titulo'); }, { once: true });
+addEventListener('click', () => { ligaSom(); if (modo === 'titulo' && !(window.INTRO && INTRO.ativo)) faixa('titulo'); }, { once: true });
 
 const desenhar = () => { ren.info.reset(); ren.render(sc, cam); if (R === mundo && ren.shadowMap.autoUpdate) mundo.folga(ren.info.render.triangles); }; let ant = 0, lentos = 0, nq = 0;
 function laco_(n) { // resolução cai sozinha se o aparelho não acompanhar

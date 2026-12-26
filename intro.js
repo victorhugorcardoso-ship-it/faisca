@@ -15,8 +15,8 @@ const vista = () => { try { return localStorage.getItem(CHAVE) === '1'; } catch 
 // ---------------------------------------------------------------- telas
 function criar(J_) {
   J = J_; T = J.T; M = J.mundo; A = J.palcoIntro; pv = J.V(); qv = J.V(); alvoO = J.V(); $('titulo').hidden = true; const e = $('intro'); e.className = 'pronto'; $('intpula').hidden = false; est = 'pronto';
-  e.addEventListener('pointerdown', ev => { if (ev.target.closest('#intpula')) return; ev.preventDefault(); if (est === 'pronto') comecar(); });
-  $('inttoque').onclick = ev => { if (ev.detail === 0 && est === 'pronto') comecar(); }; $('intpula').onclick = () => { J.ligaSom(); pular(); }; $('verab').onclick = () => rever();
+  e.addEventListener('click', ev => { if (ev.target.closest('#intpula')) return; if (est === 'pronto') comecar(); }); /* click, e não pointerdown: o iPhone só libera o som quando o dedo solta */
+   $('intpula').onclick = () => { J.ligaSom(); pular(); }; $('verab').onclick = () => rever();
   addEventListener('keydown', ev => { if (est === 'fora' || ev.repeat) return; if (ev.key === 'Escape') { J.ligaSom(); pular(); } else if (est === 'pronto' && (ev.key === 'Enter' || ev.key === ' ') && document.activeElement !== $('intpula')) { ev.preventDefault(); comecar(); } }); }
 function comecar() { J.ligaSom(); if (vista()) credito(); else cenas(); }
 function rever() { if (est !== 'fora' || J.qualModo() !== 'titulo') return; J.ligaSom(); $('titulo').hidden = true; $('intro').hidden = false; $('intpula').hidden = false; cenas(); }
