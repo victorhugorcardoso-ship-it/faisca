@@ -5,7 +5,7 @@
 // O núcleo de modelagem (campo de distância com cor por vértice) é o mesmo de creatures.js,
 // copiado aqui para este arquivo não depender da ordem de carregamento.
 window.PEOPLE = (() => {
-const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil, atan2: atan2_ } = Math;
+const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil, atan2 } = Math, atan2_ = atan2;
 const lim = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
 const mix = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, x) => { x = lim((x - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -347,11 +347,46 @@ function adulta(o) {
   const lg = o.larga || 1, cp = o.canela || calca, bt = o.cano || .16, pe = o.pe || 1;
   r.par('coxa', 'quadril', [.076, .9, 0], molda([K(.078, .9, 0, .088, .5, .006, .08 * G, .05 * G * lg, calca), lg > 1.1 ? E(.088, .58, .004, .062 * lg, .1, .062 * lg, calca, { k: .06 }) : []], cl));
   r.par('canela', ['coxaE', 'coxaD'], [.088, .5, .006], molda([K(.088, .5, .006, .09, .12, -.012, .049 * G * lg, .033 * G, cp), E(.089, .37, -.022, .044 * G, .1, .046 * G, cp, { k: .04 }), o.barraCalca ? K(.088, .5, .006, .09, o.barraCalca, .0, .052 * lg, .058 * lg, calca, { k: .015 }) : [],
-    K(.09, .1, -.014, .089, bt, -.012, .043, .043 + max(0, bt - .16) * .085, bota, { k: .012 }), E(.092, .05, .05, .04 * pe, .04, .092 * pe, bota, { k: .035 }), E(.09, .062, -.018, .038, .055, .042, bota, { k: .03 }), E(.092, .034, .1, .036 * pe, .028, .045 * pe, bota, { k: .03 })], .023, [{ fn: (x, y) => [o.sola || SOMB, ss(.024, .013, y)] }, ...(o.tintaPe || [])]), (o.naBota || (() => []))());
+    K(.09, .1, -.014, .089, bt, -.012, .043, .043 + max(0, bt - .16) * .085, bota, { k: .012 }), E(.09, .095, -.014, .042, .042, .044, bota, { k: .02 })], .023), (o.naBota || (() => []))());
+  r.par('pe', ['canelaE', 'canelaD'], [.09, .1, -.014], molda([E(.09, .092, -.014, .04, .042, .042, bota, { k: .03 }), E(.092, .05, .05, .04 * pe, .04, .092 * pe, bota, { k: .035 }), E(.09, .062, -.018, .038, .055, .042, bota, { k: .03 }), E(.092, .034, .1, .036 * pe, .028, .045 * pe, bota, { k: .03 })], .021, [{ fn: (x, y) => [o.sola || SOMB, ss(.024, .013, y)] }, ...(o.tintaPe || [])]), (o.noPe || (() => []))());
   return r;
 }
 // mecha enrolada: hélice que cai de um ponto a outro. voltas e raio dão o cacho
 const mecha = (a, b, c, R, v, g, cor, o = {}) => { const n = o.n || Math.round(v * 6), p = []; for (let i = 0; i <= n; i++) { const f = i / n, w = f * v * 2 * PI + (o.fase || 0), k = R * min(1, f * 5) * (1 - .35 * f), u = 1 - f; p.push([u * u * a[0] + 2 * u * f * b[0] + f * f * c[0] + cos(w) * k, u * u * a[1] + 2 * u * f * b[1] + f * f * c[1], u * u * a[2] + 2 * u * f * b[2] + f * f * c[2] + sin(w) * k, g * (f > .86 ? mix(1, .25, (f - .86) / .14) : mix(.8, 1, min(1, f * 4))) * (i % 2 ? .84 : 1.1)]); } return tubo(p, typeof cor === 'function' ? cor : f => { const k = Math.round(f * n) % 2 ? .62 : 1.12; return [mc(cor, o.ponta || cor, f).map(v => v * k), 0, .3]; }, { n: n, lados: o.lados || 5 }); };
+
+// ================================================================ moradores no corpo adulto
+// Cada morador foi desenhado sobre o corpo antigo, de cabeça grande. traje() monta o corpo novo e leva roupa, cabelo e objetos para as medidas dele.
+const escada = P => v => { let i = 1; while (i < P.length - 1 && v > P[i][0]) i++; const [a, b] = P[i - 1], [c, d] = P[i]; return b + (d - b) * (v - a) / (c - a); };
+const YT = [[0, 0], [.12, .12], [.43, .5], [.81, .955], [.94, 1.085], [1.1, 1.252], [1.198, 1.372], [1.262, 1.436], [1.3, 1.474], [2, 2.12]], YC = [[1, 1.17], [1.15, 1.335], [1.3, 1.478], [1.368, 1.5325], [1.492, 1.6], [1.53, 1.632], [1.71, 1.752], [2, 1.94]];
+const XT = [[0, .95], [.45, .92], [.81, .87], [.94, .77], [1.1, .8], [1.198, .83], [1.262, .74], [1.4, .8]], ZT = [[0, .95], [.45, .93], [.81, .86], [.94, .8], [1.1, .84], [1.262, .8], [1.4, .8]];
+const mapaT = { y: escada(YT), iy: escada(YT.map(q => [q[1], q[0]])), x: escada(XT), z: escada(ZT), z0: -.004 }, mapaC = { y: escada(YC), iy: escada(YC.map(q => [q[1], q[0]])), x: escada([[1.2, .64], [1.32, .58], [1.42, .553], [2, .553]]), z: escada([[1.2, .72], [1.32, .655], [1.42, .64], [2, .64]]), z0: -.008 };
+const leva = (M, p) => [p[0] * M.x(p[1]), M.y(p[1]), M.z0 + p[2] * M.z(p[1])], volta_ = (M, p) => { const y = M.iy(p[1]); return [p[0] / M.x(y), y, (p[2] - M.z0) / M.z(y)]; }, esc_ = (M, y) => [M.x(y), (M.y(y + .02) - M.y(y - .02)) / .04, M.z(y)];
+function levaMalha(M, g) { if (Array.isArray(g)) g = junta(g); const o = { ...g, p: [], n: [] }; for (let i = 0; i < g.p.length; i += 3) { const e = esc_(M, g.p[i + 1]), n = nrm([g.n[i] / e[0], g.n[i + 1] / e[1], g.n[i + 2] / e[2]]); o.p.push(...leva(M, [g.p[i], g.p[i + 1], g.p[i + 2]])); o.n.push(...n); } return o; }
+const levaForma = (M, L, inf = 1) => L.flat(4).map(q => { const e = esc_(M, q.y), [x, y, z] = leva(M, [q.x, q.y, q.z]), md = (e[0] + e[1] + e[2]) / 3 * inf; if (!q.t) return { ...q, x, y, z, a: q.a * e[0] * inf, b: q.b * (q.m ? md : e[1]) * inf, c: q.c * e[2] * inf, k: q.k * md }; const f = leva(M, [q.x + q.bx, q.y + q.by, q.z + q.bz]), bx = f[0] - x, by = f[1] - y, bz = f[2] - z; return { ...q, x, y, z, bx, by, bz, il: 1 / (bx * bx + by * by + bz * bz || 1), r: q.r * md, r2: q.r2 * md, k: q.k * md }; });
+const levaTinta = (M, L) => (L || []).map(t => { if (t.fn) return { ...t, fn: (x, y, z, n) => t.fn(...volta_(M, [x, y, z]), n) }; const e = esc_(M, t.y), [x, y, z] = leva(M, [t.x, t.y, t.z]); return { ...t, x, y, z, a: t.a * e[0], b: t.b * e[1], c: t.c * e[2] }; });
+function traje(o) {
+  const { pele, cabelo, L = 1, B = 1, Q = 1, nariz = 1, bochecha = 1, queixo = 1, novo: N = {} } = o, X = f => (...a) => [levaMalha(mapaT, junta([f(...a)]))];
+  // o rosto antigo ainda serve de molde para óculos e bigode
+  const cf = [E(0, 1.53, -.012, .172, .18, .178, pele), E(0, 1.425, .03, .128 * bochecha, .115, .128, pele, { k: .07 }), E(0, 1.342, .08, .055 * queixo, .042, .052, pele, { k: .06 }), par(E(.086, 1.425, .095, .052 * bochecha, .046, .046, pele, { k: .05 })), K(0, 1.505, .158, 0, 1.45, .196, .015, .026 * nariz, pele, { k: .045 })].flat(3), ve = o.idade || 0, RUGA = mc(pele, '#2a0f14', .55);
+  // braço dobrado: mesma direção do antigo, comprimento do novo
+  const S1 = [.152 * L, 1.372, -.012], anda = (a, b, de, k) => [a[0] + (b[0] - de[0]) * k, a[1] + (b[1] - de[1]) * k, a[2] + (b[2] - de[2]) * k], braco = P => { if (!P) return; const c = anda(S1, P[1], P[0], 1.13), w = anda(c, P[2], P[1], 1.22); return [S1, c, w]; };
+  const mao = (n, P) => { const f = o['naMao' + n]; if (!f) return; const [, C, W] = P, d = nrm([W[0] - C[0], W[1] - C[1], W[2] - C[2]]), m = [0, 1, 2].map(i => W[i] + d[i] * .048), k = N.obj || 1; return q => { const g = junta([f(m)]), s = k === 'chao' ? q[1] / m[1] : k; return [mov(g, { s, t: q.map((v, i) => v - m[i] * s) })]; }; };
+  const r = adulta({ tam: o.tam, pele, cabelo, camisa: o.camisa, corManga: o.corManga, calca: o.calca, canela: o.canela, bota: o.bota, sola: o.sola, cano: o.cano && mapaT.y(o.cano), L: 1 + (L - 1) * .8, C: pow(B, .85), Q, G: o.G, busto: o.busto, nariz: (1 + (nariz - 1) * .75) * (N.crianca ? .82 : 1), labio: (1 + (o.labio == null ? 0 : o.labio - 1) * .7) * (N.crianca ? .82 : 1), queixo, maxilar: .5 + bochecha * .5, pescoco: N.crianca ? .8 : o.pescoco ? 1 + (o.pescoco - 1) * .5 : 1, larga: o.larga, pe: o.pe, luva: o.luva, dedo: o.luva, manga: o.manga === 'curta' ? .55 : 1, mangaG: o.mangaG, antebraco: o.antebraco, canto: (o.canto == null ? .016 : o.canto) * .2, cor: o.cor, sobCor: o.sobCor, sobG: (o.sobG || 1) * (o.busto ? 1 : 1.25), sobAlta: (o.sobAlta || 0) * .5, cilio: N.cilio, batom: N.batom || (o.busto ? undefined : mc(pele, '#a8323c', .26)), rig: o.rig,
+    pers: { ...o.pers, sob: (o.pers && o.pers.sob || 0) * .4, curva: (o.pers && o.pers.curva || 0) }, olho: o.olho, rosto: { ow: .0232 * (o.olhao || 1), oh: .0158 * (o.olhao || 1) * (N.crianca ? 1.14 : 1), ir: .0143 * (o.olhao || 1), ...N.rosto },
+    maisTronco: levaForma(mapaT, o.maisTronco || []), tintaTronco: levaTinta(mapaT, o.tintaTronco), tintaPe: levaTinta(mapaT, o.tintaPe),
+    cabelos: levaForma(mapaC, o.cabelos || [], 1.02), celCabelo: (o.celCabelo || .026) * .6, tintaCabelo: levaTinta(mapaC, o.tintaCabelo),
+    tintaRosto: [...levaTinta(mapaC, o.tintaRosto), ...(ve ? [{ fn: (x, y, z) => { const a = abs(x), t = lim((1.572 - y) / .044), v = abs(a - mix(.019, .036, t ** .8)); return [RUGA, z > .05 && y < 1.572 && y > 1.528 ? ve * .6 * (1 - ss(.0015, .0062, v)) * sin(t * PI) : 0]; } }, { fn: (x, y, z) => [RUGA, z > .05 && y > 1.655 && y < 1.69 && abs(x) < .05 ? ve * .4 * (1 - ss(.001, .0042, abs(((y - 1.655) % .013) - .0065 + x * x * .9))) : 0] }, { x: .04, y: 1.578, z: .09, a: .02, b: .006, c: .04, cor: RUGA, par: 1, soft: .8, peso: ve * .4 }] : [])],
+    noRosto: () => levaMalha(mapaC, junta([(o.noRosto || (() => []))(cf)])), noTronco: X(o.noTronco || (() => [])), noQuadril: X(o.noQuadril || (() => [])), naBota: () => { const y = (o.cano ? mapaT.y(o.cano) : .16) + .022, w = .0455 + max(0, y - .18) * .085; return [mov(anel(0, w, w, .0085, mc(o.bota, '#1a0a1a', .3)), { t: [.0893, y, -.012] }), levaMalha(mapaT, junta([(o.naBota || (() => []))()]))]; },
+    noPe: () => levaMalha(mapaT, junta([(o.noPe || (() => []))()])),
+    bracoE: braco(o.bracoE), bracoD: braco(o.bracoD), naMaoE: mao('E', o.bracoE || [0, [.272, .99, -.012], [.314, .81, .03]]), naMaoD: mao('D', o.bracoD || [0, [.272, .99, -.012], [.314, .81, .03]]) });
+  // criança: a cabeça cresce em relação ao corpo
+  if (N.crianca) r.escala(['cabeca', 'palpS', 'sobE', 'sobD', 'boca'], [0, 1.44, -.01], N.crianca);
+  // pescoço mais curto: a cabeça inteira desce um pouco para dentro da gola
+  { const d = N.desce == null ? .018 : N.desce; for (const n of ['cabeca', 'palpS', 'sobE', 'sobD', 'boca']) { const b = r.B[n], y = b.esc || 1; b.gs = [mov(junta(b.gs), { t: [0, -d / y, 0] })]; b.piv = [b.piv[0], b.piv[1] - d, b.piv[2]]; } }
+  // o que o morador pendura depois também é levado para as medidas novas
+  const osso = r.osso, halo = r.halo; r.osso = (n, p, piv, ...gs) => { osso(n, p, leva(mapaT, piv), levaMalha(mapaT, junta(gs))); return r; }; r.halo = (n, p, ...a) => halo(n, leva(mapaT, p), ...a);
+  return r;
+}
 
 // ================================================================ DALVA E OS MORADORES
 const COBRE = '#c4703a', FIO = '#ffc23a', LUZ = '#ffbe45';
@@ -400,7 +435,7 @@ DEF.dalva = () => {
 // ---------------- DONA CIDÁLIA: a acendedora de antes. A velha vara virou bengala; turbante e xale
 DEF.cidalia = () => {
   const PELE = '#6f3f29', CAB = '#efe9ee', AM = '#f0b02e', XA = '#6b3f9a', XA2 = '#a86fd0', SA = '#2d5f7c';
-  const r = gente({ tam: .87, pele: PELE, cabelo: CAB, camisa: '#f4e3cf', calca: SA, canela: PELE, bota: '#8a3b44', L: .98, B: 1.2, Q: 1.22, G: 1.08, busto: 1, labio: 1.2, nariz: 1.3, bochecha: 1.06, canto: .024, sobCor: '#d9cfd6', cor: AM,
+  const r = traje({ idade: 1, novo: { obj: 'chao' },  tam: .87, pele: PELE, cabelo: CAB, camisa: '#f4e3cf', calca: SA, canela: PELE, bota: '#8a3b44', L: .98, B: 1.2, Q: 1.22, G: 1.08, busto: 1, labio: 1.2, nariz: 1.3, bochecha: 1.06, canto: .024, sobCor: '#d9cfd6', cor: AM,
     pers: { curva: .1, ritmo: .8, gesto: .7, cima: -.55, passo: .8, saia: 1, prende: 'D' }, olhar: .14, olho: { iris: '#3a1c10', iris2: '#8a4f28' },
     cabelos: [par(cachos(.145, 1.53, .02, .035, .07, .05, .026, 9, CAB)), E(0, 1.49, -.07, .168, .08, .125, CAB, { k: .03 }), cachos(0, 1.46, -.12, .12, .06, .05, .03, 16, CAB)], celCabelo: .022,
     tintaRosto: [{ fn: (x, y, z) => [mc(PELE, '#2a0f14', .5), z > .1 ? max(1 - ss(.004, .012, abs(sqrt((abs(x) - .045) ** 2 + (y - 1.41) ** 2) - .052)) * 1, 0) * (abs(x) > .062 && y < 1.44 && y > 1.375 ? .45 : 0) : 0] }],
@@ -419,14 +454,14 @@ DEF.cidalia = () => {
 // ---------------- SEU NONATO: padeiro redondo de bigode farto, gorro mole e farinha até o cotovelo
 DEF.nonato = () => {
   const PELE = '#cf9169', CAB = '#8d8287', AV = '#f8ead4', CAM = '#4f7fb0';
-  const r = gente({ tam: .95, pele: PELE, cabelo: CAB, camisa: CAM, calca: '#5a4668', bota: '#4a3040', L: 1.14, B: 1.62, Q: 1.3, G: 1.16, pescoco: 1.55, bochecha: 1.16, nariz: 1.45, labio: 1, manga: 'longa', antebraco: 'pele', mangaG: 1.12, canto: .012, cor: '#ffcf8a', sobG: 1.5,
-    maisTronco: [E(0, .96, .06, .225, .17, .19, CAM, { k: .1 })],
+  const r = traje({ idade: .6, novo: { desce: .034 },  tam: .95, pele: PELE, cabelo: CAB, camisa: CAM, calca: '#5a4668', bota: '#4a3040', L: 1.14, B: 1.62, Q: 1.3, G: 1.16, pescoco: 1.55, bochecha: 1.16, nariz: 1.45, labio: 1, manga: 'longa', antebraco: 'pele', mangaG: 1.12, canto: .012, cor: '#ffcf8a', sobG: 1.5,
+    maisTronco: [E(0, .96, .045, .238, .185, .205, CAM, { k: .1 })],
     pers: { cab: 1.2, cima: -.72, gesto: 1.1, ritmo: .9, sob: .006 }, olhar: .1,
     cabelos: [par(cachos(.158, 1.5, -.03, .015, .06, .06, .026, 8, CAB)), E(0, 1.47, -.075, .168, .062, .118, CAB, { k: .03 }), cachos(0, 1.46, -.14, .12, .05, .03, .032, 14, CAB)],
     noRosto: f => { const p = (x, y) => { const q = frente(f, x, y); return [q[0], q[1], q[2] + .008]; }; return [
       molda([E(0, 1.665, -.03, .175, .05, .178, AV, { k: .03 }), E(.03, 1.735, -.05, .2, .07, .19, AV, { k: .05 }), E(.09, 1.74, -.02, .12, .055, .13, AV, { k: .05 })], .032),
       dois(tubo([[...p(.002, 1.402), .02], [...p(.04, 1.396), .024], [...p(.082, 1.38), .017], [...p(.112, 1.392), .005]], '#a99da2', { n: 12, lados: 7 }))]; },
-    noTronco: () => [ // avental com bolso, pão e rolo
+    noTronco: () => [anel(1.25, .118, .11, .034, CAM, { cai: -.012 }), // avental com bolso, pão e rolo
       grade(14, 10, (u, v) => { const a = (u * 2 - 1) * mix(.62, 1.25, ss(.1, .5, v)), y = mix(1.17, .72, v), h = v < .3 ? mix(.13, .245, ss(0, .3, v)) : .245 + .022 * sin((v - .3) / .7 * PI), w = mix(.14, .262, ss(0, .45, v)); return [sin(a) * w, y, .03 + cos(a) * h]; }, (u, v) => [mc(AV, '#fffaf0', .5 + .5 * sin(u * 20) * sin(v * 17)), 0, 0], { vira: true, dupla: .012 }),
       dois(tubo([[.075, 1.17, .14, .012], [.09, 1.245, .06, .012], [.05, 1.26, -.06, .012]], AV, { lados: 5 })), anel(.93, .252, .24, .014, AV, { z: .025 }), mov(bola(0, 0, 0, .045, .125, .042, '#d98f45', { base: '#a85e2a', lados: 10 }), { r: [.25, 0, -.35], t: [.1, .93, .29] }), mov([0, 1, 2].map(i => bola(0, i * .05 - .03, .042, .03, .008, .012, '#ffd9a0', { lados: 7, voltas: 4 })), { r: [.25, 0, -.35], t: [.1, .95, .292] }), mov(grade(10, 4, (u, v) => { const a = (u * 2 - 1) * .62; return [sin(a) * .25, mix(.9, .78, v), .045 + cos(a) * .25]; }, () => ['#ecd2ae', 0, 0], { vira: true, dupla: .01 }), {})]
   });
@@ -435,7 +470,7 @@ DEF.nonato = () => {
 // ---------------- QUITÉRIA: alta e apressada, com a casa inteira amarrada nas costas
 DEF.quiteria = () => {
   const PELE = '#e3b08a', CAB = '#7a3420', VE = '#3f8a5c', VE2 = '#2b6448', TR = '#d9708a';
-  const r = gente({ tam: 1.05, pele: PELE, cabelo: CAB, camisa: '#f7dca8', calca: VE, canela: PELE, bota: '#5a3558', cano: .2, L: .92, B: .9, Q: .95, G: .88, busto: 1, labio: 1.05, nariz: .9, bochecha: .94, canto: .006, manga: 'curta', antebraco: 'pele', cor: '#ffd58a', sobAlta: .006,
+  const r = traje({ novo: {},  tam: 1.05, pele: PELE, cabelo: CAB, camisa: '#f7dca8', calca: VE, canela: PELE, bota: '#5a3558', cano: .2, L: .92, B: .9, Q: .95, G: .88, busto: 1, labio: 1.05, nariz: .9, bochecha: .94, canto: .006, manga: 'curta', antebraco: 'pele', cor: '#ffd58a', sobAlta: .006,
     pers: { cima: -1.0, gesto: 1.35, ritmo: 1.35, sob: .008, saia: 1, inclina: .09 }, olho: { iris: '#3f5a2a', iris2: '#9ab04a' },
     cabelos: [E(0, 1.565, -.035, .186, .165, .183, CAB, { k: .03, verniz: .4 }), K(.09, 1.69, .06, -.13, 1.6, .115, .045, .03, CAB, { k: .04, verniz: .4 }), par(linha([[.165, 1.6, .06, .03], [.182, 1.48, .05, .022], [.175, 1.38, .06, .006]], CAB, { k: .03, verniz: .4 })), E(.02, 1.72, -.13, .09, .08, .085, CAB, { k: .03, verniz: .4 }), linha([[.06, 1.76, -.1, .03], [.14, 1.82, -.12, .015], [.19, 1.8, -.16, .004]], CAB, { k: .03 })],
     tintaCabelo: [{ fn: (x, y, z) => ['#b0562e', ss(.3, .5, abs((((x * 13 + z * 9) % 1) + 1) % 1 - .5)) * .5] }],
@@ -456,13 +491,13 @@ DEF.quiteria = () => {
 // ---------------- BENTO: oito anos, camisa maior que ele, joelho ralado e uma lanterninha no pescoço
 DEF.bento = () => {
   const PELE = '#8d5435', CAB = '#241318', AM = '#ffcc3a', AZ = '#2f8fb0';
-  const r = gente({ tam: .7, pele: PELE, cabelo: CAB, camisa: AM, calca: '#c2503a', canela: PELE, larga: 1.42, bota: '#2f6f9a', L: .96, B: 1.06, Q: 1, G: .96, labio: 1.2, nariz: 1.1, bochecha: 1.12, queixo: .85, canto: .026, olhao: 1.16, manga: 'curta', antebraco: 'pele', mangaG: 1.35, cor: '#ffe27a', pe: 1.12,
+  const r = traje({ novo: { crianca: 1.42, desce: .1 },  tam: .7, pele: PELE, cabelo: CAB, camisa: AM, calca: '#c2503a', canela: PELE, larga: 1.42, bota: '#2f6f9a', L: .96, B: 1.06, Q: 1, G: .96, labio: 1.2, nariz: 1.1, bochecha: 1.12, queixo: .85, canto: .026, olhao: 1.16, manga: 'curta', antebraco: 'pele', mangaG: 1.35, cor: '#ffe27a', pe: 1.12,
     pers: { cima: -1.0, gesto: 1.4, ritmo: 1.5, sob: .008, cab: 1.4 }, olho: { iris: '#40200f', iris2: '#a8622a' },
     cabelos: [E(0, 1.58, -.035, .18, .15, .178, CAB, { k: .02 }), cachos(0, 1.59, -.025, .17, .145, .163, .032, 74, CAB, p => p[2] < .07 || p[1] > 1.67)], celCabelo: .024,
     tintaTronco: [{ fn: (x, y) => [AZ, ss(.2, .3, abs((((y * 8.5) % 1) + 1) % 1 - .5))] }],
     tintaPe: [],
     noTronco: () => [pano(1.0, .74, .15, .125, .2, .172, AM, AM, { prega: .04, n: 6, faixa: AZ, curva: .7 }), anel(1.255, .078, .076, .017, AZ), tubo([[.07, 1.25, .04, .006], [.04, 1.13, .13, .006], [0, 1.08, .145, .006], [-.04, 1.13, .13, .006], [-.07, 1.25, .04, .006]], '#6a3b28', { n: 14, lados: 5 }), lampiao(0, 1.0, .165, .042)],
-    naBota: () => [tubo([[.06, .11, .06, .008], [.1, .125, .085, .008], [.14, .11, .06, .008]], '#ffffff', { lados: 5 })]
+    noPe: () => [tubo([[.06, .11, .06, .008], [.1, .125, .085, .008], [.14, .11, .06, .008]], '#ffffff', { lados: 5 })]
   });
   r.osso('curativo', 'coxaE', [.1, .43, 0], mov(bola(0, 0, 0, .034, .016, .012, '#ffe3c4'), { r: [0, 0, .5], t: [.1, .445, .062] }));
   r.B.curativo.fino = 1; r.height = 1.36; r.halo('tronco', [0, 1.0, .18], '#ffb840', .5, .35);
@@ -471,7 +506,7 @@ DEF.bento = () => {
 // ---------------- SEU ANSELMO: carpinteiro alto, careca e de barba branca, tábuas e serrote às costas
 DEF.anselmo = () => {
   const PELE = '#52301f', CAB = '#e6e0e4', JE = '#2f5f92', XD = '#c8543a';
-  const r = gente({ tam: 1.12, pele: PELE, cabelo: CAB, camisa: '#e9d3ae', calca: JE, bota: '#6d4630', cano: .22, L: 1.2, B: 1.16, Q: 1.08, G: 1.14, pescoco: 1.25, nariz: 1.4, labio: 1.2, queixo: 1.2, canto: .012, antebraco: 'pele', mangaG: 1.12, cor: '#ffcf7a', sobG: 1.5,
+  const r = traje({ idade: .9, novo: {},  tam: 1.12, pele: PELE, cabelo: CAB, camisa: '#e9d3ae', calca: JE, bota: '#6d4630', cano: .22, L: 1.2, B: 1.16, Q: 1.08, G: 1.14, pescoco: 1.25, nariz: 1.4, labio: 1.2, queixo: 1.2, canto: .012, antebraco: 'pele', mangaG: 1.12, cor: '#ffcf7a', sobG: 1.5,
     pers: { cima: -.62, gesto: .8, ritmo: .75, sob: 0 }, olhar: .05,
     cabelos: [par(linha([[.158, 1.48, .03, .024], [.145, 1.39, .06, .042], [.09, 1.31, .1, .05]], CAB, { k: .04 })), E(0, 1.29, .1, .075, .062, .058, CAB, { k: .05 }), par(K(.012, 1.402, .188, .062, 1.375, .165, .016, .014, CAB, { k: .02 })), cachos(0, 1.29, .1, .1, .06, .05, .026, 22, CAB, p => p[2] > .08 && p[1] < 1.33), E(0, 1.475, -.08, .17, .05, .112, CAB, { k: .02 })], celCabelo: .022,
     noRosto: () => [tubo([[-.182, 1.53, -.05, .0095], [-.182, 1.527, .1, .0095], [-.182, 1.526, .115, .002]], '#ffb52e', { n: 4, lados: 6, reto: 1 })],
@@ -486,7 +521,7 @@ DEF.anselmo = () => {
 // ---------------- OFÉLIA: colhedora silenciosa, capa de musgo e cesto de cogumelos acesos
 DEF.ofelia = () => {
   const PELE = '#bd7a50', CAB = '#1f1626', MU = '#3f7550', MU2 = '#24483f', VI = '#7d5aa8', CI = '#42e6d8';
-  const r = gente({ tam: .93, pele: PELE, cabelo: CAB, camisa: '#d9c2e8', calca: VI, bota: '#8a6a4a', L: .98, B: 1.16, Q: 1.18, G: 1.06, busto: 1, labio: 1.12, nariz: 1.15, bochecha: 1.12, canto: .012, cor: CI, sobAlta: -.002,
+  const r = traje({ novo: {},  tam: .93, pele: PELE, cabelo: CAB, camisa: '#d9c2e8', calca: VI, bota: '#8a6a4a', L: .98, B: 1.16, Q: 1.18, G: 1.06, busto: 1, labio: 1.12, nariz: 1.15, bochecha: 1.12, canto: .012, cor: CI, sobAlta: -.002,
     pers: { cima: -.42, gesto: .5, ritmo: .7, sob: .002, passo: .85, inclina: .05 }, olhar: .06, olho: { iris: '#2a1420', iris2: '#7a4a5a' },
     // cabelo liso e longo, franja reta e um cogumelo de presilha
     cabelos: [E(0, 1.57, -.03, .188, .168, .185, CAB, { k: .03, verniz: .6 }), [-1.5, -.5, .5, 1.5].map(i => K(i * .055, 1.69, .085, i * .068, 1.6, .15 - abs(i) * .02, .045, .02, CAB, { k: .03, verniz: .3 })), par(linha([[.165, 1.6, .02, .05], [.182, 1.42, .025, .042], [.17, 1.27, .055, .03], [.15, 1.17, .09, .012]], CAB, { k: .04, verniz: .6 })), E(0, 1.42, -.12, .15, .19, .08, CAB, { k: .06, verniz: .6 })], celCabelo: .024,
@@ -505,7 +540,7 @@ DEF.ofelia = () => {
 // ---------------- GASPAR: mensageiro da torre. Uniforme ameixa impecável, bolsa cheia de avisos não lidos
 DEF.gaspar = () => {
   const PELE = '#d59f74', CAB = '#1c1826', AM = '#4a2560', AM2 = '#7a3f8a', OU = '#ffb83a';
-  const r = gente({ tam: 1.02, pele: PELE, cabelo: CAB, camisa: AM, calca: '#2f2a52', bota: '#1f1a30', cano: .36, L: .96, B: .9, Q: .94, G: .9, labio: .95, nariz: .92, bochecha: .95, canto: -.004, cor: OU, sobAlta: .008, luva: '#fff0d8', punho: .044,
+  const r = traje({ novo: {},  tam: 1.02, pele: PELE, cabelo: CAB, camisa: AM, calca: '#2f2a52', bota: '#1f1a30', cano: .36, L: .96, B: .9, Q: .94, G: .9, labio: .95, nariz: .92, bochecha: .95, canto: -.004, cor: OU, sobAlta: .008, luva: '#fff0d8', punho: .044,
     pers: { cima: -.92, gesto: .8, ritmo: 1.2, sob: .01, aflito: .16, prende: 'E' }, olhar: .1, olho: { iris: '#2a1618', iris2: '#7a4a35' },
     cabelos: [E(0, 1.565, -.04, .184, .165, .178, CAB, { k: .02, verniz: .5 }), par(K(.166, 1.56, .03, .168, 1.48, .035, .026, .01, CAB, { k: .02, verniz: .5 }))],
     noRosto: () => [ // quepe baixo com aba e distintivo aceso
@@ -525,7 +560,7 @@ DEF.gaspar = () => {
 DEF.zilda = () => {
   const PELE = '#a8683f', CAB = '#2e2230', VE = '#c93f63', VE2 = '#8a2348', AV = '#fff1dc', TU = '#2f9fa8', PG = '#f0b45a', AR = '#4a3040';
   const pregador = (x, y, z, r = [0, 0, 0]) => mov([tubo([[-.011, -.034, 0, .008], [-.007, 0, .003, .0095], [-.009, .034, 0, .006]], PG, { n: 4, lados: 5 }), tubo([[.011, -.034, 0, .008], [.007, 0, .003, .0095], [.009, .034, 0, .006]], '#d98f45', { n: 4, lados: 5 }), tubo([[-.017, .004, .004, .004], [.017, .004, .004, .004]], '#8d9ac0', { n: 1, lados: 5, verniz: .9 })], { r, t: [x, y, z] });
-  const r = gente({ tam: .99, pele: PELE, cabelo: CAB, camisa: VE, calca: '#5a2a48', canela: PELE, bota: '#e8a52e', cano: .27, L: 1.02, B: 1.14, Q: 1.16, G: 1.04, busto: 1, labio: 1.15, nariz: 1.2, bochecha: 1.05, queixo: 1.1, canto: .012, manga: 'curta', mangaG: 1.2, antebraco: 'pele', cor: '#ffd08a', sobAlta: .008, sobG: 1.2,
+  const r = traje({ idade: .4, novo: { obj: 1.08 },  tam: .99, pele: PELE, cabelo: CAB, camisa: VE, calca: '#5a2a48', canela: PELE, bota: '#e8a52e', cano: .27, L: 1.02, B: 1.14, Q: 1.16, G: 1.04, busto: 1, labio: 1.15, nariz: 1.2, bochecha: 1.05, queixo: 1.1, canto: .012, manga: 'curta', mangaG: 1.2, antebraco: 'pele', cor: '#ffd08a', sobAlta: .008, sobG: 1.2,
     pers: { cima: -.78, gesto: 1.2, ritmo: 1.1, sob: .01, saia: 1, prende: 'E', inclina: .03 }, olhar: .06, olho: { iris: '#3a2414', iris2: '#9a6a30' },
     // cabelo puxado para trás, mecha prateada e trança que desce pelo ombro direito dela
     cabelos: [E(0, 1.575, -.035, .186, .162, .184, CAB, { k: .03, verniz: .45 }), par(K(.05, 1.705, .075, .15, 1.6, .075, .04, .03, CAB, { k: .035, verniz: .45 })), E(-.09, 1.47, -.12, .1, .09, .08, CAB, { k: .05, verniz: .4 }), Array.from({ length: 6 }, (_, i) => E(-.165 + (i > 2 ? .006 * i : 0) + (i % 2 ? .012 : -.012), 1.37 - i * .052, -.05 + ss(0, 4, i) * .165, .042 - i * .003, .036, .038 - i * .002, i % 2 ? CAB : '#4a3a4c', { k: .012, verniz: .4 }))], celCabelo: .021,
@@ -550,7 +585,7 @@ DEF.zilda = () => {
 // ---------------- DONA IRACI: miúda, coque branco, xale verde-garrafa e concha de sopa
 DEF.iraci = () => {
   const PELE = '#8a5638', CAB = '#f2ecf0', XA = '#1f6a58', XA2 = '#2f8f74', VE = '#b8708a';
-  const r = gente({ tam: .82, pele: PELE, cabelo: CAB, camisa: '#f0dcc8', calca: VE, canela: PELE, bota: '#6a4a7a', L: .94, B: 1.1, Q: 1.14, G: 1, busto: 1, labio: 1.05, nariz: 1.15, bochecha: 1.1, canto: .024, sobCor: '#e0d6dc', cor: '#ffcf8a',
+  const r = traje({ idade: 1, novo: {},  tam: .82, pele: PELE, cabelo: CAB, camisa: '#f0dcc8', calca: VE, canela: PELE, bota: '#6a4a7a', L: .94, B: 1.1, Q: 1.14, G: 1, busto: 1, labio: 1.05, nariz: 1.15, bochecha: 1.1, canto: .024, sobCor: '#e0d6dc', cor: '#ffcf8a',
     pers: { curva: .13, ritmo: .75, gesto: .7, cima: -.5, passo: .8, saia: 1, prende: 'D' }, olhar: .16, olho: { iris: '#3a2016', iris2: '#8a5a34' },
     cabelos: [E(0, 1.58, -.035, .186, .15, .18, CAB, { k: .03, verniz: .4 }), par(E(.13, 1.62, .06, .07, .06, .07, CAB, { k: .04 })), E(0, 1.76, -.1, .1, .09, .1, CAB, { k: .02 }), par(E(.165, 1.5, .01, .035, .06, .05, CAB, { k: .03 }))], celCabelo: .023,
     noRosto: () => [mov(anel(0, .1, .1, .014, XA2, {}), { r: [-.3, 0, 0], t: [0, 1.715, -.09] }), dois(bola(.18, 1.41, 0, .014, .018, .014, '#ffd06a', { verniz: .9, lados: 8 }))],
@@ -564,13 +599,13 @@ DEF.iraci = () => {
 // ---------------- VALDELICE: alta, vestido vinho, megafone de papelão. Faz todas as vozes
 DEF.valdelice = () => {
   const PELE = '#5f3826', CAB = '#1c1220', VI = '#8a2446', VI2 = '#5a1638', OU = '#ffc24a', PP = '#d8a868';
-  const r = gente({ tam: 1.09, pele: PELE, cabelo: CAB, camisa: VI, calca: VI2, canela: PELE, bota: OU, L: 1, B: 1.02, Q: 1.1, G: .98, busto: 1, labio: 1.4, nariz: 1.15, bochecha: 1.02, canto: .022, sobAlta: .014, sobG: 1.25, cor: '#ff9ab0', mangaG: 1.3,
+  const r = traje({ novo: {},  tam: 1.09, pele: PELE, cabelo: CAB, camisa: VI, calca: VI2, canela: PELE, bota: OU, L: 1, B: 1.02, Q: 1.1, G: .98, busto: 1, labio: 1.4, nariz: 1.15, bochecha: 1.02, canto: .022, sobAlta: .014, sobG: 1.25, cor: '#ff9ab0', mangaG: 1.3,
     pers: { cima: -.92, ritmo: 1.35, gesto: 1.7, sob: .014, saia: 1, prende: 'D' }, olhar: .04, olho: { iris: '#2c1410', iris2: '#9a5a2a' },
     cabelos: [E(0, 1.6, -.04, .2, .17, .19, CAB, { k: .02 }), cachos(0, 1.68, -.06, .2, .16, .17, .046, 60, CAB, p => p[1] > 1.6 || p[2] < -.02)], celCabelo: .026,
     noRosto: () => [mov(tubo(Array.from({ length: 15 }, (_, i) => { const a = (i / 14 - .5) * 2.7; return [sin(a) * .198, 0, cos(a) * .19, .02]; }), OU, { n: 20, lados: 6, brilho: .15 }), { r: [-.35, 0, 0], t: [0, 1.655, -.03] }), dois([bola(.186, 1.395, .0, .024, .024, .012, OU, { verniz: .9, brilho: .3, lados: 9 }), bola(.186, 1.345, 0, .015, .03, .01, '#ff7a94', { verniz: .8, lados: 7 })])],
     noTronco: () => [pano(1.262, 1.15, .11, .095, .23, .15, VI, '#c83a62', { prega: .12, n: 8, faixa: OU, curva: .6 }), bola(0, 1.17, .145, .03, .036, .014, OU, { verniz: .9, brilho: .35 })],
     noQuadril: () => [pano(.96, .12, .15, .125, .32, .3, VI, VI2, { prega: .1, n: 8, faixa: OU, curva: 1.25 }), anel(.945, .15, .125, .022, OU)],
-    bracoD: [[.183, 1.198, -.005], [.31, 1.05, .07], [.21, 1.24, .24]],
+    bracoD: [[.183, 1.198, -.005], [.31, 1.04, .06], [.27, 1.19, .22]],
     naMaoD: m => [mov(grade(16, [0, .1, .5, .93, 1], (u, v) => { const a = u * 2 * PI, q = mix(.035, .125, v); return [sin(a) * q, cos(a) * q, mix(-.1, .26, v)]; }, (u, v) => [v > .9 ? '#e05a6a' : (floor(u * 8) % 2 ? PP : '#c8965a'), 0, 0], { dupla: .01 }), { r: [-.12, .25, 0], t: [m[0] + .02, m[1] + .07, m[2] + .03] })]
   });
   return r;
@@ -578,7 +613,7 @@ DEF.valdelice = () => {
 // ---------------- TUCA: cabelo curto cortado em casa e uma lanterna maior que ela
 DEF.tuca = () => {
   const PELE = '#a8683f', CAB = '#2a1830', AZ = '#3a5ac0', LA = '#ff9a4a';
-  const r = gente({ tam: .68, pele: PELE, cabelo: CAB, camisa: AZ, calca: '#e0a040', larga: 1.3, bota: '#c8465c', cano: .24, L: .94, B: 1.02, Q: 1, G: .95, labio: 1.1, nariz: .95, bochecha: 1.14, queixo: .85, canto: .02, olhao: 1.18, cor: '#ffd27a', pe: 1.1, manga: 'curta', antebraco: 'pele', mangaG: 1.3,
+  const r = traje({ novo: { crianca: 1.42, desce: .1 },  tam: .68, pele: PELE, cabelo: CAB, camisa: AZ, calca: '#e0a040', larga: 1.3, bota: '#c8465c', cano: .24, L: .94, B: 1.02, Q: 1, G: .95, labio: 1.1, nariz: .95, bochecha: 1.14, queixo: .85, canto: .02, olhao: 1.18, cor: '#ffd27a', pe: 1.1, manga: 'curta', antebraco: 'pele', mangaG: 1.3,
     pers: { cima: -1.02, gesto: 1.3, ritmo: 1.45, sob: .012, cab: 1.4, prende: 'E' }, olho: { iris: '#3a2010', iris2: '#b8742a' },
     cabelos: [E(0, 1.59, -.03, .19, .165, .185, CAB, { k: .02 }), Array.from({ length: 13 }, (_, i) => { const a = -2.7 + i * .45; return K(sin(a) * .15, 1.62, cos(a) * .14 - .02, sin(a) * .215, 1.47 + (i % 3) * .035 + (abs(a) < 1 ? .1 : 0), cos(a) * .2 - .01, .055, .014, CAB, { k: .03 }); }), K(.02, 1.72, -.02, .07, 1.84, -.05, .05, .01, CAB, { k: .03 }), K(-.05, 1.72, -.02, -.1, 1.81, -.02, .045, .01, CAB, { k: .03 })], celCabelo: .024,
     tintaTronco: [{ fn: (x, y) => ['#f4e8d0', ss(.24, .32, abs((((y * 7) % 1) + 1) % 1 - .5)) * .9] }],
@@ -591,7 +626,7 @@ DEF.tuca = () => {
 // ---------------- SEU ABÍLIO: olheiras, pijama listrado e um travesseiro amarrado nas costas
 DEF.abilio = () => {
   const PELE = '#c08a62', CAB = '#5a4450', PI1 = '#8fa8d8';
-  const r = gente({ tam: 1.02, pele: PELE, cabelo: CAB, camisa: PI1, calca: PI1, bota: '#c88a9a', L: .98, B: 1.16, Q: 1.04, G: 1.02, larga: 1.25, labio: 1, nariz: 1.35, bochecha: 1, canto: -.002, cor: '#c8d8ff', sobAlta: -.004,
+  const r = traje({ idade: .5, novo: {},  tam: 1.02, pele: PELE, cabelo: CAB, camisa: PI1, calca: PI1, bota: '#c88a9a', L: .98, B: 1.16, Q: 1.04, G: 1.02, larga: 1.25, labio: 1, nariz: 1.35, bochecha: 1, canto: -.002, cor: '#c8d8ff', sobAlta: -.004,
     pers: { cima: -.3, gesto: .75, ritmo: .6, sob: -.004, curva: .07, passo: .85 }, olhar: .24, olho: { iris: '#3a2a20', iris2: '#8a6a4a' },
     cabelos: [E(0, 1.5, -.08, .178, .1, .13, CAB, { k: .02 }), par(K(.17, 1.56, .02, .2, 1.62, .0, .035, .008, CAB, { k: .03 })), par(K(.15, 1.6, -.04, .22, 1.7, -.08, .04, .008, CAB, { k: .03 }))], celCabelo: .024,
     tintaTronco: [{ fn: (x) => ['#eef2ff', ss(.26, .32, abs((((x * 13) % 1) + 1) % 1 - .5))] }], tintaRosto: [{ x: .074, y: 1.437, z: .165, a: .048, b: .017, c: .05, cor: mc(PELE, '#4a2a6a', .55), par: 1, soft: .5, peso: .8 }],
@@ -604,7 +639,7 @@ DEF.abilio = () => {
 // ---------------- JUVENAL: lanterninha da arquibancada, colete vermelho e boné de aba curta
 DEF.juvenal = () => {
   const PELE = '#8a5030', CAB = '#201420', CO = '#b8344c', OU = '#ffc65a';
-  const r = gente({ tam: .98, pele: PELE, cabelo: CAB, camisa: '#fff0dc', calca: '#3a3460', bota: '#2a2038', L: .96, B: .92, Q: .94, G: .92, labio: 1.05, nariz: 1.05, bochecha: 1, canto: .018, cor: OU, sobAlta: .008, punho: .042,
+  const r = traje({ novo: {},  tam: .98, pele: PELE, cabelo: CAB, camisa: '#fff0dc', calca: '#3a3460', bota: '#2a2038', L: .96, B: .92, Q: .94, G: .92, labio: 1.05, nariz: 1.05, bochecha: 1, canto: .018, cor: OU, sobAlta: .008, punho: .042,
     pers: { cima: -.88, gesto: 1.1, ritmo: 1.15, sob: .01, prende: 'E' }, olho: { iris: '#2a1814', iris2: '#8a5230' },
     cabelos: [E(0, 1.565, -.04, .182, .15, .176, CAB, { k: .02 }), cachos(0, 1.53, -.05, .17, .09, .15, .026, 26, CAB, p => p[2] < .02)], celCabelo: .024,
     noRosto: () => [bola(0, 1.68, -.03, .188, .07, .182, CO, { lados: 14 }), mov(anel(0, .187, .182, .016, OU), { t: [0, 1.655, -.03] }), grade(12, 3, (u, v) => { const a = (u * 2 - 1) * .95, R = mix(.18, .25, v * cos(a * .8)); return [sin(a) * R, 1.65 - .025 * v, -.03 + cos(a) * R]; }, () => ['#3a1428', 0, .7], { vira: false, dupla: -.012 })],
@@ -617,29 +652,63 @@ DEF.juvenal = () => {
 
 // ================================================================ animação de gente
 // Passos com contato real: o quadril desce até o pé mais baixo encostar no chão.
-function animar(b, s, t, move, st, r) {
+// ---------------- marcha: curvas de quadril, joelho e tornozelo (graus) ao longo do ciclo de cada perna; 0 é o pé tocando o chão
+// apoio: até onde o pé fica no chão. Depois dele a perna vai pelo ar.
+const PASSOS = {
+  anda: { apoio: .6, q: [[0, 24], [.12, 19], [.3, 3], [.5, -13], [.6, -5], [.74, 19], [.87, 27]], j: [[0, 5], [.12, 15], [.3, 7], [.42, 7], [.52, 18], [.62, 42], [.72, 56], [.86, 24], [.95, 5]], t: [[0, 2], [.09, -3], [.3, 5], [.46, 9], [.6, -16], [.74, -2], [.88, 4]] },
+  trote: { apoio: .37, q: [[0, 29], [.1, 23], [.22, 5], [.36, -15], [.46, -12], [.6, 14], [.76, 39], [.89, 38]], j: [[0, 14], [.12, 35], [.23, 28], [.36, 15], [.5, 62], [.63, 91], [.77, 70], [.91, 24]], t: [[0, 5], [.14, 17], [.26, 4], [.37, -23], [.52, -18], [.72, 0], [.9, 7]] },
+  dispara: { apoio: .29, q: [[0, 32], [.08, 26], [.18, 5], [.29, -20], [.4, -18], [.55, 15], [.72, 58], [.87, 52]], j: [[0, 16], [.09, 31], [.18, 27], [.29, 14], [.42, 68], [.56, 110], [.72, 92], [.88, 36]], t: [[0, 1], [.1, 14], [.2, 2], [.3, -28], [.46, -20], [.7, 2], [.9, 5]] }
+};
+const curva = (P, u) => { u -= floor(u); const n = P.length, em = i => { const k = ((i % n) + n) % n; return [P[k][0] + (i - k) / n, P[k][1]]; }; let i = n - 1; while (i > 0 && P[i][0] > u) i--; const a = em(i - 1), b = em(i), c = em(i + 1), d = em(i + 2), w = c[0] - b[0], t = (u - b[0]) / w, m0 = (c[1] - a[1]) / (c[0] - a[0]) * w, m1 = (d[1] - b[1]) / (d[0] - b[0]) * w, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * b[1] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * c[1] + (t3 - t2) * m1; };
+const GR_ = PI / 180;
+function marcha(b, s, p, D, dt, st, ag, ar, resp, peso) {
+  const m = s.mv, vel = D && D.vel != null ? D.vel : null, veloz = vel == null ? 5.2 : vel, seg = (n, q, k) => s[n] = s[n] == null ? q : s[n] + (q - s[n]) * min(1, dt * k);
+  const c = seg('trt', vel == null ? (st === 'run' ? 1 : 0) : ss(2.9, 4.6, vel), 7), h = seg('dsp', ss(5, 8, veloz), 5) * c, mis = f => mix(mix(f(PASSOS.anda), f(PASSOS.trote), c), f(PASSOS.dispara), h), saia = p.saia ? .8 : 1;
+  // cadência acompanha a velocidade: devagar o passo é curto e calmo, depressa ele cresce antes de acelerar
+  const T_ = vel == null ? mix(1.02, .62, c) : mix(lim(1.62 / max(.5, vel), .62, 1.15), mix(.64, .5, h), c), larg = vel == null ? 1 : mix(lim(.62 + vel * .19, .7, 1.12), 1, c); s.ph = (s.ph || 0) + (m > .02 ? dt * 2 * PI / T_ * (p.passo || 1) * mix(.6, 1, m) : 0);
+  const u0 = s.ph / (2 * PI), ap = mis(q => q.apoio), incl = mix(mix(.025, .09, c), .165, h) * m, pn = p.perna, S = {}; let baixo = 1e9;
+  for (const [n, d] of [['E', 0], ['D', .5]]) {
+    const u = u0 + d, l = d ? -1 : 1, parada_ = .05 + ag * 1.3 + ar * .5 + (d ? .1 : 0) * max(0, -peso) + (d ? 0 : .1) * max(0, peso) + (p.curva ? .1 : 0);
+    const q = mis(P => curva(P.q, u)) * GR_ * larg * saia * m + parada_ * .5 * (1 - m), k = max(.03, mis(P => curva(P.j, u)) * GR_ * mix(1, larg, .5) * m + parada_ * (1 - m)), tz = mis(P => curva(P.t, u)) * GR_ * m - (q - k) * (1 - m);
+    const co = q + incl * .5; b['coxa' + n].rotation.set(-co, 0, l * mix(.02, mix(-.012, -.05, c), m) + l * ar * .12); b['canela' + n].rotation.x = k; b['pe' + n].rotation.x = -tz;
+    const f = q - k + tz, y = -pn[1] * cos(q) - .4 * cos(q - k); baixo = min(baixo, y + .13 * sin(f) - .092 * cos(f), y - .05 * sin(f) - .092 * cos(f)); S[n] = q;
+  }
+  // no ar entre um pé e outro: o corpo sobe num arco, em vez de esticar a perna até o chão
+  const meia = (u0 * 2) % 1, ini = ap * 2, voo = ini < 1 ? lim((meia - ini) / (1 - ini)) : 0, arco = 4 * voo * (1 - voo) * mix(.035, .062, h) * c * m, chao = pn[0] + baixo;
+  s.baque = c * m * max(0, 1 - meia / .25) ; b.quadril.position.y = b.quadril.p0.y - chao + arco + ar * .3 * (p.curva ? .35 : 1) + resp * .003;
+  const osc = sin(s.ph + .45), g = (S.E - S.D) * .5; b.quadril.position.x = peso * .012 * (1 - m) + sin(s.ph + .5) * mix(.018, .008, c) * m;
+  // a virada inclina o corpo para dentro da curva
+  const gr = b.raiz.parent, yw = gr ? gr.rotation.y : 0, dy = s.yw == null ? 0 : atan2(sin(yw - s.yw), cos(yw - s.yw)); s.yw = yw; const curvaZ = seg('crv', dt > 0 ? lim(dy / dt, -5, 5) : 0, 6) * mix(.012, .035, c) * m;
+  b.quadril.rotation.set(incl * .5, -g * mix(.16, .2, c), peso * .025 * (1 - m) - osc * mix(.045, .03, c) * m - curvaZ); s.gQ = g;
+  b.tronco.rotation.set((p.curva || 0) + (p.inclina || 0) + incl * .5 + ag * .25 - ar * .08 + resp * .012 + s.pen * .03 + s.fal * .03 * onda(s, 1.7 * p.ritmo) + s.baque * .025, g * mix(.3, .42, c) + s.fal * onda(s, 1.1 * p.ritmo) * .06, -peso * .03 * (1 - m) + osc * mix(.04, .022, c) * m - curvaZ * .5);
+  return { c, h, incl, g, u0 };
+}
+function animar(b, s, t, move, st, r, D) {
   const p = r.pers, dt = s.t == null ? 0 : lim(t - s.t, 0, .1), v = p.ritmo; s.t = t; if (st !== s.st) { s.st = st; s.t0 = t; }
   const e = t - s.t0, seg = (n, q, k = 9) => s[n] = s[n] == null ? q : s[n] + (q - s[n]) * min(1, dt * k), mv = move == null ? (st === 'walk' || st === 'run' ? 1 : 0) : lim(move), parado = st === 'talk' || st === 'think' || st === 'cheer' || st === 'sinal';
   seg('mv', parado ? 0 : mv, 10); seg('cor', st === 'run' ? 1 : 0, 8); seg('fal', st === 'talk' ? 1 : 0); seg('fes', st === 'cheer' ? 1 : 0, 10); seg('pen', st === 'think' ? 1 : 0, 7); seg('sin', st === 'sinal' ? 1 : 0, 13);
-  s.ph = (s.ph || 0) + dt * mix(8.2, 12.6, s.cor) * (.35 + .65 * s.mv) * (p.passo || 1) * (s.mv > .02 ? 1 : 0); s.b2 = abs(sin(s.ph)); s.passada = s.mv * (1 + s.cor);
+  const nova = !!b.peE; if (!nova) s.ph = (s.ph || 0) + dt * mix(8.2, 12.6, s.cor) * (.35 + .65 * s.mv) * (p.passo || 1) * (s.mv > .02 ? 1 : 0); s.b2 = abs(sin(s.ph)); s.passada = s.mv * (1 + s.cor);
   const m = s.mv, c = s.cor, amp = mix(.5, .92, c) * m * (p.saia ? .72 : 1), resp = sin(t * 1.9 * v + s.sem * 6), peso = sin(t * .55 * v + s.sem * 9), olha = floor(t * .37 * v + s.sem * 5), alvo = (abs(sin(olha * 91.3)) % 1 - .5); s.vira = seg('vira', alvo, 4);
   // festa: dois pulinhos por ciclo, com agachada antes
   const cf = (e * 1.5 * (p.curva ? .8 : 1)) % 1, pul = st !== 'cheer' ? 0 : cf < .25 ? -sin(cf / .25 * PI) * .35 : cf < .75 ? 4 * ((cf - .25) / .5) * (1 - (cf - .25) / .5) : -sin((cf - .75) / .25 * PI) * .3; seg('pulo', pul, 34); const ag = max(0, -s.pulo), ar = max(0, s.pulo);
   // pernas
+  let M = null; if (nova) { M = marcha(b, s, p, D, dt, st, ag, ar, resp, peso); s.b2 = abs(sin(s.ph)); } else {
   const pn = p.perna || [.76, .33, .43]; let chao = 1e9; for (const [n, l] of [['E', 0], ['D', PI]]) {
     const q = s.ph + l, f = sin(q) * amp + .06 * c * m, k = max(0, cos(q)) * mix(.75, 1.45, c) * m + .05 + ag * 1.3 + ar * .5 + (l ? .1 : 0) * max(0, -peso) * (1 - m) + (l ? 0 : .1) * max(0, peso) * (1 - m) + (p.curva ? .1 : 0), co = f + k * .5 * (m > .3 ? .3 : 1);
     b['coxa' + n].rotation.set(-co, 0, (l ? -1 : 1) * (.02 + ar * .12)); b['canela' + n].rotation.x = k; chao = min(chao, pn[0] - pn[1] * cos(co) - pn[2] * cos(co - k));
   }
   b.quadril.position.y = b.quadril.p0.y - chao + (s.b2 * .05 * c * m) + ar * .3 * (p.curva ? .35 : 1) + resp * .003; b.quadril.position.x = peso * .012 * (1 - m);
   b.quadril.rotation.set(mix(.03, .16, c) * m, sin(s.ph) * -.13 * m, peso * .025 * (1 - m) + sin(s.ph) * .035 * m);
-  b.tronco.rotation.set((p.curva || 0) + (p.inclina || 0) + .1 * c * m + ag * .25 - ar * .08 + resp * .012 + s.pen * .03 + s.fal * .03 * onda(s, 1.7 * v), sin(s.ph) * .22 * m + s.fal * onda(s, 1.1 * v) * .06, -peso * .03 * (1 - m)); const infl = 1 + resp * .008; b.tronco.scale.set(infl, 1, infl);
+  b.tronco.rotation.set((p.curva || 0) + (p.inclina || 0) + .1 * c * m + ag * .25 - ar * .08 + resp * .012 + s.pen * .03 + s.fal * .03 * onda(s, 1.7 * v), sin(s.ph) * .22 * m + s.fal * onda(s, 1.1 * v) * .06, -peso * .03 * (1 - m)); } const infl = 1 + resp * .008; b.tronco.scale.set(infl, 1, infl);
   b.cabeca.rotation.set(-(p.curva || 0) * .8 - (p.inclina || 0) - .08 * c * m + s.fal * (.05 * sin(t * 5.2 * v) + .03) - s.pen * .16 - s.fes * .16 + resp * .008, s.vira * .5 * (1 - m) * (1 - s.pen) + s.pen * .22 - sin(s.ph) * .08 * m, s.fal * onda(s, 1.4 * v, 2) * .07 + s.pen * .13 + s.vira * .08 * (1 - m) + (p.aflito || 0) * onda(s, 1.3) * .2);
+  // correndo, a cabeça fica firme e olha para a frente enquanto o tronco gira
+  if (M) { b.cabeca.rotation.x = b.cabeca.rotation.x + .08 * c * m - M.incl * .85 - (s.baque || 0) * .03; b.cabeca.rotation.y += sin(s.ph) * .08 * m - M.g * (mix(.3, .42, M.c) - mix(.16, .2, M.c)); b.cabeca.rotation.z += (s.crv || 0) * mix(.012, .035, M.c) * 1.1 * m; }
   // braços: balanço na marcha, gestos na fala, mão no queixo, braços ao alto
   for (const [n, l] of [['E', 1], ['D', -1]]) {
-    const q = s.ph + (l > 0 ? PI : 0), pr = p.prende === n, g = pr ? .16 : 1, f = sin(q) * mix(.5, .95, c) * m * g, fa = s.fal * p.gesto * g * lim(.55 + .75 * onda(s, 1.15 * v, l * 1.4)), pe = !pr && (p.prende ? n !== p.prende : n === 'D') ? s.pen : 0, ou = !pr && !pe ? s.pen : 0, fe = s.fes * (pr ? .12 : 1), am = 1 - max(pe, fe);
+    const q = s.ph + (l > 0 ? PI : 0), pr = p.prende === n, g = pr ? .16 : 1, bal = M ? cos((M.u0 + (l > 0 ? .5 : 0) - .84) * 2 * PI) : 0, f = M ? (bal * mix(mix(.36, .56, M.c), .74, M.h) - mix(.02, .2, M.c)) * m * g : sin(q) * mix(.5, .95, c) * m * g, dob = M ? mix(mix(.2 + .14 * bal, 1.5 + .16 * bal, M.c), 1.52 + .22 * bal, M.h) - .14 * (1 - M.c) : 0, fa = s.fal * p.gesto * g * lim(.55 + .75 * onda(s, 1.15 * v, l * 1.4)), pe = !pr && (p.prende ? n !== p.prende : n === 'D') ? s.pen : 0, ou = !pr && !pe ? s.pen : 0, fe = s.fes * (pr ? .12 : 1), am = 1 - max(pe, fe);
     // think: ângulos resolvidos para a mão chegar ao queixo (pe) e a outra apoiar o cotovelo (ou)
-    b['braco' + n].rotation.set((-f - .02 * resp - fa * .55) * am * (1 - ou) - pe * .99 - ou * .58 - fe * (2.75 + .12 * sin(t * 13 + l)), -l * (fa * .25 * am * (1 - ou) + pe * .62 + ou * .18), l * ((.05 + .02 * resp + .06 * m + fa * .12) * am * (1 - ou) * (pr ? .3 : 1) + fe * .3 - pe * .55 - ou * .67));
-    b['ante' + n].rotation.set((-(.14 + mix(.18, 1.25, c) * m) * g - fa * (1.05 + .3 * sin(t * 4.6 * v + l))) * am * (1 - ou) - pe * (1.77 + .05 * sin(t * 2.2)) - ou * .32 - fe * (.25 + .2 * sin(t * 13 + l)), 0, -l * (fa * .1 * am + pe * .32 + ou * .79));
+    b['braco' + n].rotation.set((-f - .02 * resp - fa * .55) * am * (1 - ou) - pe * .99 - ou * .58 - fe * (2.75 + .12 * sin(t * 13 + l)), -l * (fa * .25 * am * (1 - ou) + pe * .62 + ou * .18 + (M ? M.c * m * g * (.2 + .22 * max(0, bal)) : 0)), l * ((.05 + .02 * resp + .06 * m + fa * .12) * am * (1 - ou) * (pr ? .3 : 1) + fe * .3 - pe * .55 - ou * .67));
+    b['ante' + n].rotation.set((-(.14 + (M ? dob : mix(.18, 1.25, c)) * m) * g - fa * (1.05 + .3 * sin(t * 4.6 * v + l))) * am * (1 - ou) - pe * (1.77 + .05 * sin(t * 2.2)) - ou * .32 - fe * (.25 + .2 * sin(t * 13 + l)), 0, -l * (fa * .1 * am + pe * .32 + ou * .79));
   }
   if (s.sin > .01) { const q = s.sin; b.bracoD.rotation.x = mix(b.bracoD.rotation.x, -2.55, q); b.bracoD.rotation.z = mix(b.bracoD.rotation.z, -.22, q); b.anteD.rotation.x = mix(b.anteD.rotation.x, -.25, q); b.cabeca.rotation.x -= .16 * q; } // braço ao alto com a luz
   // rosto: piscar irregular, olhar que acompanha a emoção, sobrancelhas e boca
@@ -674,7 +743,7 @@ function make(T, id) {
   b.raiz.scale.setScalar(r.tam);
   const halos = (r.halos || []).map(h => { const m = new T.Sprite(new T.SpriteMaterial({ map: haloTex(T), color: new T.Color(h.cor).convertSRGBToLinear(), blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: h.op, fog: false })), p = r.B[h.osso].piv; m.scale.set(h.tam, h.tam, 1); m.position.set(h.p[0] - p[0], h.p[1] - p[1], h.p[2] - p[2]); b[h.osso].add(m); return { m, op: h.op }; });
   const u = mat.userData.u, D = { id, height: r.height, meio: r.meio, mouth: new T.Vector3(...r.boca).multiplyScalar(r.tam), glow: r.cor, lamp: 1, flash: 0, bones: b, meshes: malhas, triangles: tri };
-  D.anim = (t, move, state) => { animar(b, s, t, move, state || 'idle', r); const l = D.lamp * (1 + .07 * sin(t * 3.1 + s.sem * 6)); u.uPulso.value = l; u.uFlash.value = D.flash; for (const h of halos) h.m.material.opacity = h.op * l; };
+  D.anim = (t, move, state) => { animar(b, s, t, move, state || 'idle', r, D); const l = D.lamp * (1 + .07 * sin(t * 3.1 + s.sem * 6)); u.uPulso.value = l; u.uFlash.value = D.flash; for (const h of halos) h.m.material.opacity = h.op * l; };
   D.dispose = () => { mat.dispose(); halos.forEach(h => h.m.material.dispose()); };
   grupo.userData = D; D.anim(0, 0, 'idle'); s.t = null; return grupo;
 }
