@@ -139,10 +139,13 @@ Object.defineProperties(J, { regiao: { get: () => regiao }, px: { get: () => px 
 
 // ================================================================ som (só depois de um toque)
 let ac = null; const M = window.MUSIC, som = (n, k) => { if (M) M.sfx(n, k); }, vinheta = n => M ? M.sting(n) : 0, faixa = n => { if (M) n ? M.play(n) : M.stop(); };
-function ligaSom() { if (!M) return; try { if (!ac) { ac = new (self.AudioContext || self.webkitAudioContext)(); M.init(ac); M.setOn(S.som); } if (ac.state !== 'running') ac.resume(); } catch (e) {} }
+function ligaSom() { if (!M) return; try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {} /* toca mesmo com a chave de silencioso do iPhone */ try { if (!ac) { ac = new (self.AudioContext || self.webkitAudioContext)(); M.init(ac); M.setOn(S.som); } if (ac.state !== 'running') ac.resume(); } catch (e) {} }
 addEventListener('pointerdown', () => { if (ac && ac.state !== 'running') ligaSom(); });
+// o Safari só libera o áudio quando o dedo solta; o buffer vazio completa a liberação
+let solto = false; for (const n of ['touchend', 'pointerup', 'click']) addEventListener(n, () => { if (!ac || (solto && ac.state === 'running')) return; ligaSom(); try { const v = ac.createBufferSource(); v.buffer = ac.createBuffer(1, 1, ac.sampleRate); v.connect(ac.destination); v.start(); } catch (e) {} if (ac.state === 'running') solto = true; }, { capture: true, passive: true });
+async function testaSom() { ligaSom(); if (!ac) return 'Sem suporte'; if (!S.som) return 'Som desligado'; await Promise.race([ac.resume().catch(() => {}), new Promise(r => setTimeout(r, 600))]); if (ac.state !== 'running') return 'Bloqueado'; som('sinal'); return 'Tocando'; }
 const faixaRegiao = () => R === caverna ? 'gruta' : { vila: 'vila', floresta: 'floresta', corrompida: jaFoi('vesper') ? 'floresta' : 'corrompida', torre: jaFoi('vesper') ? 'titulo' : 'corrompida' }[regiao];
-Object.assign(J, { som, vinheta, faixa, ligaSom, voltaMusica: () => faixa(faixaRegiao()) });
+Object.assign(J, { som, vinheta, faixa, ligaSom, testaSom, voltaMusica: () => faixa(faixaRegiao()) });
 
 // ================================================================ toque e teclado
 const teclas = {}; let perdeu = 0, dedoE = null, dedoD = null; const vet = { x: 0, y: 0 }, alav = $('stick'), bola = alav.firstElementChild;
