@@ -1,3 +1,4 @@
+if (typeof window === 'undefined') self.window = self; // também roda como Worker, só para calcular os sons
 /* Faísca, trilha original. Tudo é sintetizado aqui com WebAudio, sem arquivos externos.
 
    Uso (window.MUSIC):
@@ -700,28 +701,49 @@ const PERC = {
   estalo: [() => som(.07, (y, T) => { const r = sorte(77); let s = 0; for (let i = 0; i < y.length; i++) { if (i % 9 === 0) s = r() * 2 - 1; y[i] = s * Math.exp(-i / T / .012) * (Math.floor(i / 260) % 2 ? .25 : 1); } }), .26],
   gota: [() => som(.3, (y, T) => { tom(y, T, 700, 1480, .035, .05, 1); tom(y, T, 1500, 2960, .03, .025, .25); }), .42]
 };
+/* ambiente: voltas longas e baixinhas, emendadas sem clique. O volume de cada uma muda com o lugar */
+const TAXA = 22050, volta = (seg, fn) => { const T = TAXA, n = Math.floor(seg * T), x = Math.floor(.6 * T), y = new Float32Array(n + x); fn(y, T); const o = new Float32Array(n); let p = 1e-6; for (let i = 0; i < n; i++) { const k = i / x; o[i] = i < x ? y[i] * Math.sqrt(k) + y[n + i] * Math.sqrt(1 - k) : y[i]; p = Math.max(p, Math.abs(o[i])); } for (let i = 0; i < n; i++) o[i] *= .8 / p; return o; };
+const sopro = (y, T, lo, hi, amp, sem, onda) => { const r = sorte(sem); let a = 0, b = 0, c = 0; const kh = 1 - Math.exp(-2 * Math.PI * hi / T), kl = 1 - Math.exp(-2 * Math.PI * lo / T); for (let i = 0; i < y.length; i++) { a += (r() * 2 - 1 - a) * kh; b += (a - b) * kh; c += (b - c) * kl; y[i] += (b - c) * amp * onda(i / T); } };
+const AMBIENTE = {
+  vento: () => volta(9, (y, T) => { sopro(y, T, 90, 420, 1, 201, t => .55 + .3 * Math.sin(t * .7) + .15 * Math.sin(t * 1.9 + 1)); sopro(y, T, 900, 2600, .22, 202, t => Math.max(0, Math.sin(t * .7 - .6)) ** 2); }),
+  grilos: () => volta(7, (y, T) => { const r = sorte(203); for (const [f, passo, amp] of [[4180, .62, 1], [3650, .83, .55], [4700, 1.1, .35]]) for (let t0 = r() * .4; t0 < 7.4; t0 += passo * (.9 + r() * .35)) for (let p = 0; p < 4; p++) { const ini = Math.floor((t0 + p * .042) * T), n = Math.floor(.03 * T); for (let i = 0; i < n && ini + i < y.length; i++) y[ini + i] += Math.sin(2 * Math.PI * f * i / T) * Math.sin(Math.PI * i / n) ** 2 * amp; } }),
+  agua: () => volta(6, (y, T) => { sopro(y, T, 300, 1500, 1, 204, t => .8 + .2 * Math.sin(t * 2.3)); sopro(y, T, 1500, 5000, .4, 205, () => 1); const r = sorte(206); for (let k = 0; k < 60; k++) { const f = 380 + r() * 700; tom(y, T, f, f * 1.7, .03, .025, .1, r() * 6.3); } }),
+  gotas: () => volta(11, (y, T) => { const r = sorte(207); for (let k = 0; k < 9; k++) { const t0 = .3 + k * 1.15 + r() * .6, f = 900 + r() * 900; for (let e = 0; e < 5; e++) tom(y, T, f, f * 1.5, .02, .03 + e * .012, .9 * Math.pow(.42, e), t0 + e * .19, .003); } sopro(y, T, 60, 260, .5, 208, t => .7 + .3 * Math.sin(t * .57)); })
+};
+/* quanto de cada um em cada lugar: [vento, grilos, gotas] */
+const LUGARES = { vila: [.10, .035, 0], floresta: [.15, .06, 0], corrompida: [.22, 0, 0], torre: [.28, 0, 0], gruta: [.03, 0, .16], casa: [.02, .012, 0], nada: [0, 0, 0] };
+let lacos = null, ambAlvo = 'nada', ambAgua = 0;
+function ambiente(nome, agua = 0) {
+  if (!LUGARES[nome]) nome = 'gruta'; agua = Math.round(Math.max(0, Math.min(1, agua)) * 20) / 20; if (nome === ambAlvo && agua === ambAgua) return; ambAlvo = nome; ambAgua = agua; regula();
+}
+function regula() { if (!lacos || !ctx) return; const q = LUGARES[ambAlvo], v = { vento: q[0], grilos: q[1], gotas: q[2], agua: ambAgua * .2 }; for (const k in lacos) lacos[k].gain.setTargetAtTime(v[k], ctx.currentTime, .7); }
+function ligaAmbiente(k) { if (!ctx) return; lacos = lacos || {}; const s = ctx.createBufferSource(), g = lacos[k] = ctx.createGain(); s.buffer = paraBuffer(feito('a_' + k, AMBIENTE[k]), TAXA); s.loop = true; g.gain.value = 0; s.connect(g); g.connect(G.efeitos); s.start(); regula(); }
+
 /* degraus da vaga-luz: as quatro notas do motivo em ordem crescente, por três oitavas */
 const DEGRAUS = [64, 66, 71, 73, 76, 78, 83, 85, 88, 90, 95, 97];
 function piscada(y, T, notas, vol = 1, ataque = .012) { // notas de luz: [altura, começo, duração]
   for (const [m, ini, dur] of notas) { const f = hz(m); for (const [h, a] of [[1, 1], [2, .22], [3, .1]]) for (let i = Math.floor(ini * T), k = 0; i < y.length; i++, k++) { const t = k / T, e = Math.min(1, t / ataque) * (t < dur ? 1 - .35 * t / dur : .65 * Math.exp(-(t - dur) / (dur > 1 ? .2 : .045))); y[i] += Math.sin(2 * Math.PI * f * h * t * (1 + (dur > 1 ? .0012 * Math.sin(2 * Math.PI * 4.6 * t) / (4.6 * Math.max(t, .2)) : 0))) * a * e * .5 * vol; } } }
 const EFEITOS = {
-  toque: [() => som(.1, (y, T) => { tom(y, T, 740, 988, .012, .022, 1); tom(y, T, 1976, 1976, 1, .012, .2); }), .36],
+  toque: [() => som(.1, (y, T) => { tom(y, T, 740, 988, .012, .022, 1); tom(y, T, 1976, 1976, 1, .012, .2); }), .30],
   menu: [() => som(.16, (y, T) => { tom(y, T, 659, 659, 1, .02, .8); tom(y, T, 740, 740, 1, .03, .8, .05); tom(y, T, 1480, 1480, 1, .015, .2, .05); }), .30],
-  passo: [() => som(.12, (y, T) => { chiado(y, T, 250, 1700, .022, 1, 0, 41, .004); chiado(y, T, 900, 4200, .012, .5, .03, 42, .003); tom(y, T, 150, 95, .02, .02, .35); }), .22],
-  golpe: [() => som(.3, (y, T) => { chiado(y, T, 500, 6000, .03, 1.2, 0, 43); tom(y, T, 420, 95, .03, .07, 1.1); tom(y, T, 840, 240, .02, .03, .4); }), .62],
-  critico: [() => som(.75, (y, T) => { chiado(y, T, 600, 9000, .05, 1.2, 0, 44); tom(y, T, 620, 80, .04, .11, 1.1); sino(y, T, 87, .16, .4, .03); sino(y, T, 94, .2, .35, .06); }), .62],
-  magia: [() => som(.95, (y, T) => { [71, 73, 80, 78, 85].forEach((m, j) => { const f = hz(m); tom(y, T, f * .97, f, .02, .13 + j * .02, .6, j * .07); tom(y, T, f * 2.01, f * 2.01, 1, .06, .2, j * .07); }); chiado(y, T, 3000, 10000, .22, .5, .05, 45, .2); }), .36],
-  cura: [() => som(1.1, (y, T) => [69, 71, 78, 76, 81].forEach((m, j) => sino(y, T, m, .24, .6, j * .1))), .34],
+  passo: [() => som(.16, (y, T) => { tom(y, T, 118, 72, .02, .03, .8); chiado(y, T, 220, 1500, .026, .9, 0, 41, .004); chiado(y, T, 900, 3600, .014, .35, .035, 42, .003); }), .30],
+  passoGrama: [() => som(.2, (y, T) => { tom(y, T, 105, 68, .02, .025, .45); chiado(y, T, 1100, 5200, .035, .7, 0, 61, .012); chiado(y, T, 2200, 8000, .02, .5, .045, 62, .006); chiado(y, T, 1500, 6000, .012, .3, .09, 63, .003); }), .26],
+  passoPedra: [() => som(.16, (y, T) => { tom(y, T, 210, 120, .012, .018, .7); tom(y, T, 1180, 900, .006, .006, .35); chiado(y, T, 700, 4200, .012, .9, 0, 64, .001); chiado(y, T, 1800, 6500, .014, .3, .04, 65, .002); }), .27],
+  passoMadeira: [() => som(.2, (y, T) => { tom(y, T, 172, 128, .02, .045, 1); tom(y, T, 385, 330, .015, .02, .45); chiado(y, T, 300, 2200, .012, .6, 0, 66, .001); }), .30],
+  golpe: [() => som(.42, (y, T) => { chiado(y, T, 900, 4200, .03, .35, 0, 143, .02); tom(y, T, 230, 52, .035, .13, 1.3, .03); tom(y, T, 520, 120, .02, .04, .7, .03); chiado(y, T, 350, 5200, .035, 1.2, .03, 43); chiado(y, T, 150, 900, .09, .6, .035, 144, .004); }), .72],
+  critico: [() => som(1.1, (y, T) => { chiado(y, T, 800, 5000, .05, .4, 0, 145, .04); tom(y, T, 260, 40, .05, .24, 1.4, .05); tom(y, T, 640, 90, .03, .07, .8, .05); chiado(y, T, 400, 8000, .06, 1.3, .05, 44); chiado(y, T, 120, 700, .2, .6, .06, 146, .006); sino(y, T, 83, .22, .3, .08); sino(y, T, 90, .3, .26, .12); }), .74],
+  magia: [() => som(.95, (y, T) => { [71, 73, 80, 78, 85].forEach((m, j) => { const f = hz(m); tom(y, T, f * .97, f, .02, .13 + j * .02, .6, j * .07); tom(y, T, f * 2.01, f * 2.01, 1, .06, .2, j * .07); }); chiado(y, T, 3000, 10000, .22, .5, .05, 45, .2); }), .46],
+  cura: [() => som(1.1, (y, T) => [69, 71, 78, 76, 81].forEach((m, j) => sino(y, T, m, .24, .6, j * .1))), .42],
   erro: [() => som(.32, (y, T) => { for (const ini of [0, .11]) for (const h of [1, 3, 5]) tom(y, T, (ini ? 208 : 247) * h, (ini ? 196 : 247) * h, .05, .055, 1 / h, ini); }), .36],
-  abrir: [() => som(.5, (y, T) => { chiado(y, T, 700, 5200, .1, .6, 0, 46, .06); tom(y, T, 330, 660, .09, .11, .6); sino(y, T, 83, .09, .4, .12); sino(y, T, 88, .13, .4, .18); }), .32],
+  abrir: [() => som(.5, (y, T) => { chiado(y, T, 700, 5200, .1, .6, 0, 46, .06); tom(y, T, 330, 660, .09, .11, .6); sino(y, T, 83, .09, .4, .12); sino(y, T, 88, .13, .4, .18); }), .40],
   /* tampa rangendo, baque de madeira e o motivo brilhando lá de dentro */
   bau: [() => som(1.35, (y, T) => { for (let k = 0; k < 5; k++) tom(y, T, 210 + k * 34, 250 + k * 40, .02, .014, .5, k * .035); chiado(y, T, 400, 2600, .05, .6, .16, 47, .003); tom(y, T, 260, 170, .02, .05, .8, .17); [71, 73, 80, 78, 83].forEach((m, j) => sino(y, T, m, .26, .6, .28 + j * .085)); chiado(y, T, 5000, 11000, .25, .18, .3, 48, .15); }), .42],
-  luz: [() => som(.9, (y, T) => { sino(y, T, 76, .24, 1, 0); tom(y, T, hz(83), hz(83), 1, .18, .22, .07); chiado(y, T, 6000, 12000, .08, .06, 0, 49, .02); }), .34],
+  luz: [() => som(1.1, (y, T) => { sino(y, T, 76, .3, 1, 0); sino(y, T, 88, .2, .22, .05); tom(y, T, hz(83), hz(83), 1, .24, .24, .07); chiado(y, T, 5000, 11000, .1, .05, 0, 49, .02); }), .40],
   /* racha, desmorona e assenta */
   pedra: [() => som(.95, (y, T) => { chiado(y, T, 900, 7000, .018, 1.4, 0, 50); tom(y, T, 330, 88, .03, .1, 1); const r = sorte(51); for (let k = 0; k < 14; k++) { const t = .05 + r() * .55; chiado(y, T, 300 + r() * 500, 1800 + r() * 2600, .012 + r() * .03, (1 - t) * 1.1, t, 60 + k, .001); tom(y, T, 260 + r() * 260, 140, .02, .02, .35 * (1 - t), t); } }), .60],
   /* fio de cristal religado: zumbido que sobe e acende */
   fio: [() => som(1, (y, T) => { let fi = 0; for (let i = 0; i < y.length; i++) { const t = i / T, f = 185 * Math.pow(4, Math.min(1, t / .42)), e = Math.min(1, t / .03) * (t < .42 ? .35 + t : Math.max(0, .77 - (t - .42) * 5)); fi += 2 * Math.PI * f / T; y[i] += (Math.sin(fi) + .5 * Math.sin(3 * fi) + .3 * Math.sin(5 * fi)) * e * (.6 + .4 * Math.sin(2 * Math.PI * 38 * t)) * .5; } for (const t of [0, .13, .24, .33]) chiado(y, T, 2500, 9000, .008, .7, t, 80 + t * 100 | 0); sino(y, T, 78, .2, .8, .42); sino(y, T, 85, .24, .7, .46); }), .36],
-  agua: [() => som(1.05, (y, T) => { chiado(y, T, 350, 2400, .28, 1, 0, 52, .14); chiado(y, T, 1500, 6000, .16, .4, .1, 53, .1); const r = sorte(54); for (let k = 0; k < 9; k++) { const f = 420 + r() * 700; tom(y, T, f, f * 1.9, .03, .03, .3, .12 + r() * .6); } }), .38],
+  agua: [() => som(1.05, (y, T) => { chiado(y, T, 350, 2400, .28, 1, 0, 52, .14); chiado(y, T, 1500, 6000, .16, .4, .1, 53, .1); const r = sorte(54); for (let k = 0; k < 9; k++) { const f = 420 + r() * 700; tom(y, T, f, f * 1.9, .03, .03, .3, .12 + r() * .6); } }), .46],
   /* lascas de luz: caquinhos de vidro que caem desencontrados na palma da mão, com um toque seco de madeira embaixo */
   moeda: [() => som(.7, (y, T) => { const caco = (m, ini, amp) => { const f = hz(m); tom(y, T, f * 1.012, f, .008, .1, amp, ini); tom(y, T, f * 2.76, f * 2.76, 1, .045, amp * .38, ini); tom(y, T, f * 5.4, f * 5.4, 1, .018, amp * .2, ini); }; caco(90, 0, .8); caco(85, .052, .65); caco(88, .088, .45); caco(83, .17, .6); caco(95, .236, .25); tom(y, T, 520, 410, .01, .022, .5, .004); chiado(y, T, 5200, 12000, .05, .14, .01, 56, .004); }), .30],
   /* porta da vila: trinco de madeira, dobradiça preguiçosa e o encosto macio */
@@ -737,17 +759,24 @@ const EFEITOS = {
 };
 
 /* ================================================================ motor */
+const FUNDO = .3, CEDE = { golpe: .3, critico: .8, magia: .7, cura: .6, bau: 1, fio: .7, agua: .7, pedra: .7, sinal: 1.6, resposta: 2, aviso: .7, porta: .4 }; // volume da trilha; por quantos segundos ela cede a cada efeito
 let ctx = null, offline = false, G = null, ligado = true, atual = null, pendente = null, relogio = 0, somem = [], vinheta = null, escondido = false, degrau = 0;
 let fila = [], aquecendo = 0;
 const vivas = new Set(), cache = new Map(), salas = {}, posicoes = {}, ondas = {}, ultimo = {}, SOLTO = { saindo: false };
 
 const paraBuffer = (y, taxa) => { const b = ctx.createBuffer(1, y.length, taxa); b.getChannelData(0).set(y); return b; };
+// os sons são calculados em outro núcleo (este mesmo arquivo, como Worker) e chegam prontos; se não der, a fila antiga cuida
+const prontos = new Map(), NO_FUNDO = typeof document === 'undefined'; let oficina = null;
+const quais = () => { const l = [], v = new Set(), poe = (id, f) => { if (!v.has(id)) { v.add(id); l.push([id, f]); } }; for (const k in EFEITOS) poe('e_' + k, EFEITOS[k][0]); for (const k in PERC) poe('p_' + k, PERC[k][0]); for (const k in AMBIENTE) poe('a_' + k, AMBIENTE[k]); for (const M of [MUSICAS, VINHETAS]) for (const n in M) for (const e of compilar(M[n], n).ev) if (e.tipo !== 'perc' && !INS[e.i].onda) { const base = raiz(e.i), b = INS[base], k = Math.round(e.m / b.tam) * b.tam; poe(base + k, () => b.gera(k)); } return l; };
+if (NO_FUNDO) self.onmessage = () => { for (const [id, f] of quais()) { const y = f(); self.postMessage([id, y], [y.buffer]); } self.postMessage(null); };
+else try { oficina = new Worker(document.currentScript.src); oficina.onmessage = e => { if (e.data) cache.has(e.data[0]) || prontos.set(e.data[0], e.data[1]); else { oficina.terminate(); oficina = null; } }; oficina.onerror = () => { oficina = null; }; oficina.postMessage(1); } catch (e) { oficina = null; }
+const feito = (id, f) => { const y = prontos.get(id); if (y) { prontos.delete(id); return y; } return f(); };
 function amostra(i, m) {
   const base = raiz(i), b = INS[base], k = Math.round(m / b.tam) * b.tam, id = base + k;
-  let a = cache.get(id); if (!a) cache.set(id, a = { buf: paraBuffer(b.gera(k), b.taxa), k });
+  let a = cache.get(id); if (!a) cache.set(id, a = { buf: paraBuffer(feito(id, () => b.gera(k)), b.taxa), k });
   return a;
 }
-function batida(nome, tab) { const id = (tab === PERC ? 'p_' : 'e_') + nome; let a = cache.get(id); if (!a) cache.set(id, a = { buf: paraBuffer(tab[nome][0](), TAX) }); return a; }
+function batida(nome, tab) { const id = (tab === PERC ? 'p_' : 'e_') + nome; let a = cache.get(id); if (!a) cache.set(id, a = { buf: paraBuffer(feito(id, tab[nome][0]), TAX) }); return a; }
 const preparar = e => { if (e.tipo === 'perc') batida(e.som, PERC); else if (INS[e.i].onda) onda(e.i); else amostra(e.i, e.m); };
 function onda(nome) {
   if (ondas[nome]) return ondas[nome];
@@ -773,13 +802,13 @@ function init(ac) {
   if (ctx || !ac) return;
   ctx = ac; offline = typeof ac.startRendering === 'function'; G = {};
   const ga = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
-  G.musica = ga(1); G.vinhetas = ga(1); G.efeitos = ga(1); G.geral = ga(ligado ? 1 : 0);
+  G.musica = ga(1); G.vinhetas = ga(1.5); G.efeitos = ga(1); G.geral = ga(ligado ? 1 : 0);
   const c = G.comp = ctx.createDynamicsCompressor(); c.threshold.value = -15; c.knee.value = 14; c.ratio.value = 3; c.attack.value = .008; c.release.value = .22;
   const grave = ctx.createBiquadFilter(); grave.type = 'highpass'; grave.frequency.value = 42;
   const pre = ga(.5), teto = ctx.createWaveShaper(), N = 2049, cur = new Float32Array(N); // teto suave: linear até 0,7 e nunca passa de 0,93
   for (let i = 0; i < N; i++) { const x = (i / (N - 1) * 2 - 1) * 2, a = Math.abs(x); cur[i] = Math.sign(x) * (a < .7 ? a : .7 + .23 * Math.tanh((a - .7) / .23)); }
   teto.curve = cur;
-  G.musica.connect(c); G.vinhetas.connect(c); c.connect(grave); grave.connect(G.geral); G.efeitos.connect(G.geral); G.geral.connect(pre); pre.connect(teto); teto.connect(ctx.destination);
+  G.musica.connect(c); G.vinhetas.connect(c); G.fundo = ga(FUNDO); const macio = ctx.createBiquadFilter(), brilho = ctx.createBiquadFilter(); macio.type = 'lowpass'; macio.frequency.value = 6200; macio.Q.value = .5; brilho.type = 'highshelf'; brilho.frequency.value = 2300; brilho.gain.value = -5; c.connect(grave); grave.connect(macio); macio.connect(brilho); brilho.connect(G.fundo); G.fundo.connect(G.geral); G.efeitos.connect(G.geral); G.geral.connect(pre); pre.connect(teto); teto.connect(ctx.destination);
   const r = sorte(55), ruido = new Float32Array(TAX); for (let i = 0; i < TAX; i++) ruido[i] = r() * 2 - 1; G.ruido = paraBuffer(ruido, TAX);
   if (!offline) {
     document.addEventListener('visibilitychange', visivel); addEventListener('pageshow', visivel);
@@ -793,7 +822,7 @@ function init(ac) {
 /* gera as amostras aos poucos, para nunca travar um quadro por muito tempo */
 function aquecer() {
   const visto = new Set();
-  fila = Object.keys(EFEITOS).map(k => () => batida(k, EFEITOS));
+  fila = [...Object.keys(EFEITOS).map(k => () => batida(k, EFEITOS)), ...Object.keys(AMBIENTE).map(k => () => ligaAmbiente(k))];
   const poe = e => {
     const id = e.tipo === 'perc' ? 'p' + e.som : INS[e.i].onda ? 'o' + e.i : raiz(e.i) + Math.round(e.m / INS[raiz(e.i)].tam);
     if (!visto.has(id)) { visto.add(id); fila.push(() => preparar(e)); }
@@ -801,7 +830,7 @@ function aquecer() {
   const nomes = Object.keys(MUSICAS), pri = atual ? atual.nome : 'titulo';
   for (const n of [pri, ...nomes.filter(x => x !== pri)]) compilar(MUSICAS[n], n).ev.forEach(poe);
   for (const n in VINHETAS) compilar(VINHETAS[n], n).ev.forEach(poe);
-  const anda = () => { const f = fila.shift(); if (!f) { aquecendo = 0; return; } f(); aquecendo = setTimeout(anda, 24); };
+  let espera = 0; const anda = () => { if (oficina && espera++ < 75) { aquecendo = setTimeout(anda, 200); return; } oficina = null; const f = fila.shift(); if (!f) { aquecendo = 0; return; } f(); aquecendo = setTimeout(anda, 24); };
   aquecendo = setTimeout(anda, 60);
 }
 
@@ -925,7 +954,7 @@ const ligarRelogio = () => { if (!relogio && !offline) relogio = setInterval(pul
 
 function comecar(f, seg) { // começa na seção pedida
   f.i = Math.max(0, f.c.ev.findIndex(e => e.t >= seg - 1e-6));
-  f.c.ev.slice(f.i, f.i + 40).forEach(preparar);
+  { const ate = f.c.ev[f.i].t + .5; for (let i = f.i; i < f.c.ev.length && f.c.ev[i].t < ate; i++) preparar(f.c.ev[i]); } // o resto já vem pronto ou é feito na hora de tocar
   const agora = ctx.currentTime, t = agora + .07, suave = seg > 0 || somem.length > 0; f.t0 = t - seg; f.parada = false;
   for (const b of [f.bus, f.env]) { b.gain.cancelScheduledValues(0); b.gain.setValueAtTime(suave ? 0 : f.mus.ganho, agora); if (suave) b.gain.setTargetAtTime(f.mus.ganho, t, .1); }
   ligarRelogio(); pulso();
@@ -980,17 +1009,20 @@ function sting(nome) {
   ligarRelogio(); return c.dur;
 }
 function sfx(nome, n) {
+  if (nome === 'passo' && typeof n === 'string' && EFEITOS['passo' + n]) nome = 'passo' + n; const pisa = nome.startsWith('passo');
   const d = EFEITOS[nome]; if (!d || !ctx || !ligado || escondido) return;
   const t = ctx.currentTime; if (t - (ultimo[nome] === undefined ? -1 : ultimo[nome]) < .035 || !cabe(8, t, t + .7)) return; ultimo[nome] = t;
-  const s = ctx.createBufferSource(), g = ctx.createGain(), a = batida(nome, EFEITOS), varia = nome === 'passo' ? .16 : nome === 'golpe' || nome === 'pedra' ? .07 : nome === 'moeda' ? .05 : 0;
+  const s = ctx.createBufferSource(), g = ctx.createGain(), a = batida(nome, EFEITOS), varia = pisa ? .14 : nome === 'golpe' || nome === 'pedra' ? .07 : nome === 'moeda' ? .05 : 0;
   let raz = 1 + (Math.random() * 2 - 1) * varia;
   if (nome === 'luz') { degrau = n >= 1 ? (Math.floor(n) - 1) % 12 : degrau % 12; raz = hz(DEGRAUS[degrau]) / hz(76); degrau++; }
-  s.buffer = a.buf; s.playbackRate.value = raz; g.gain.value = d[1] * (nome === 'passo' ? .8 + Math.random() * .3 : 1); s.connect(g); g.connect(G.efeitos);
+  s.buffer = a.buf; s.playbackRate.value = raz; g.gain.value = d[1] * (pisa ? .75 + Math.random() * .35 : 1); s.connect(g); g.connect(G.efeitos);
   const v = { f: SOLTO, pr: 8, ini: t, fim: t + a.buf.duration * .7 / raz, g, nos: [g, s], fontes: [s] }; s.start(); registrar(v);
+  if (ambAlvo === 'gruta' && salas.caverna) { const e = ctx.createGain(); e.gain.value = pisa ? .5 : .8; g.connect(e); e.connect(salas.caverna); v.nos.push(e); } // na gruta, tudo ecoa
+  if (CEDE[nome] && !vinheta) { const q = G.fundo.gain; q.cancelScheduledValues(t); q.setTargetAtTime(FUNDO * .5, t, .03); q.setTargetAtTime(FUNDO, t + CEDE[nome], .35); }
 }
 
 window.MUSIC = {
-  init, play, stop, sting, sfx, setOn,
+  init, play, stop, sting, sfx, setOn, ambiente,
   get faixa() { return atual ? atual.nome : null; },
   _t: { // só para testes
     MUSICAS, VINHETAS, INS, PERC, EFEITOS, DEGRAUS, compilar, pulso, hz,

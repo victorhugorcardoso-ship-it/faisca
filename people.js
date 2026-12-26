@@ -5,7 +5,7 @@
 // O núcleo de modelagem (campo de distância com cor por vértice) é o mesmo de creatures.js,
 // copiado aqui para este arquivo não depender da ordem de carregamento.
 window.PEOPLE = (() => {
-const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil } = Math;
+const { sin, cos, abs, min, max, PI, sqrt, exp, floor, pow, ceil, atan2: atan2_ } = Math;
 const lim = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
 const mix = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, x) => { x = lim((x - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -295,36 +295,106 @@ function gente(o) {
   return r;
 }
 
+// ================================================================ corpo adulto (cabeça menor, pernas longas, cintura e mãos definidas)
+// Mesmos ossos de gente(); o que muda é a proporção. perna = [altura da coxa, coxa, canela até o chão], usada pela marcha.
+function adulta(o) {
+  const { pele, cabelo, camisa, calca, bota, L = 1, C = 1, Q = 1, G = 1, busto = 0, nariz = 1, labio = 1, queixo = 1, maxilar = 1, olhao: _ol = 1 } = o, cl = .026, hom = !busto;
+  const r = Rig({ height: 1.75 * (o.tam || 1), meio: .02, tam: o.tam || 1, boca: [0, 1.53, .12], cor: o.cor || '#ffbe45', pers: { curva: 0, ritmo: 1, gesto: 1, cima: -.8, sob: 0, cab: 1, perna: [.9, .4, .5], mento: 1, ...o.pers }, ...(o.rig || {}) });
+  r.pele = pele; const CORA = mc(pele, '#ff4a3a', .3), SOMB = mc(pele, '#3a1018', .4), LAB = o.batom || mc(pele, '#b8283c', .45);
+  // quadril
+  r.osso('quadril', 'raiz', [0, .95, 0], molda([E(0, .96, -.004, .128 * Q, .1, .098 * Q, calca), par(E(.058 * Q, .905, -.036, .068 * Q, .076, .07, calca, { k: .06 }), K(.072 * Q, .9, 0, .086, .8, .002, .08 * G, .074 * G, calca, { k: .05 })), o.maisQuadril || []], cl), (o.noQuadril || (() => []))());
+  // tronco
+  const tr = [E(0, 1.07, 0, .102 * C, .11, .08 * C, camisa), E(0, 1.245, -.008, .128 * L, .135, .092 * (hom ? 1.06 : 1), camisa, { k: .09 }), par(E(.112 * L, 1.362, -.012, .052, .04, .05, camisa, { k: .06 })), E(0, 1.385, -.016, .078 * L, .035, .05, camisa, { k: .05 }), busto ? par(E(.05, 1.248, .062, .05, .05, .045, camisa, { k: .035 })) : [], o.maisTronco || []];
+  r.osso('tronco', 'quadril', [0, 1.02, 0], molda(tr, cl, o.tintaTronco || []), (o.noTronco || (() => []))(tr.flat(3)));
+  // rosto: malha fina, lábios à parte e olhos amendoados assentados na pele (sem globo saltado)
+  const F = { ow: .0225, oh: .0148, ex: .0405, ey: 1.6, ir: .0136, canto: .0032, cima: 1, maca: 1, ...(o.rosto || {}) }, ex = F.ex, ey = F.ey, m = maxilar;
+  const cab = [E(0, 1.64, -.016, .095, .11, .114, pele), E(0, 1.596, .012, .076, .066, .087, pele, { k: .06 }), E(0, 1.556, .022, .0545 * m, .058, .074, pele, { k: .06 }), E(0, 1.5, .062, .0185 * queixo * m, .0165, .025, pele, { k: .06 }), par(K(.054 * m, 1.55, -.002, .03 * m, 1.51, .042, .012, .011, pele, { k: .04 })), par(E(.047, 1.571, .058, .022, .014, .024, pele, { k: .045 })), par(E(.094, 1.588, -.01, .01, .027, .018, pele, { k: .012, r: [0, .35, -.12] })),
+    K(0, 1.608, .094, 0, 1.574, .114, .006 * nariz, .0085 * nariz, pele, { k: .02 }), E(0, 1.568, .116, .0098 * nariz, .008, .0095, pele, { k: .01 }), par(E(.0095 * nariz, 1.5645, .1045, .0072 * nariz, .0058, .008, pele, { k: .01 })), E(0, 1.533, .081, .024, .016, .016, pele, { k: .03 }), K(0, 1.4, -.014, 0, 1.54, -.012, .048 * (o.pescoco || 1), .042 * (o.pescoco || 1), pele, { k: .04 })], cf = cab.flat(3);
+  const zf = (x, y) => frente(cf, x, y)[2], fios = (o.cabelos || []).flat(3);
+  // pele: luz macia. A normal do rosto é puxada para a de um ovo liso, para o nariz e as maçãs não mancharem
+  const face = molda(cab, .0092, [{ x: .05, y: 1.563, z: .08, a: .026, b: .017, c: .04, cor: CORA, par: 1, soft: .9, peso: .34 }, { x: ex, y: ey + .013, z: .09, a: .03, b: .012, c: .04, cor: SOMB, par: 1, soft: .9, peso: .26 }, { x: 0, y: 1.5595, z: .112, a: .012, b: .0045, c: .02, cor: SOMB, soft: .7, peso: .6 }, { x: .0075, y: 1.5605, z: .108, a: .0042, b: .003, c: .02, cor: '#2a0d10', par: 1, soft: .5, peso: .7 }, { x: 0, y: 1.572, z: .125, a: .006, b: .008, c: .016, cor: mc(pele, '#ffd0a0', .35), soft: .9, peso: .55 }, { x: 0, y: 1.518, z: .1, a: .02, b: .004, c: .03, cor: SOMB, soft: .9, peso: .35 }, ...(o.tintaRosto || [])], { ao: .012 });
+  for (let i = 0; i < face.p.length; i += 3) { const x = face.p[i], y = face.p[i + 1], z = face.p[i + 2], kn = 1 - ss(1.7, .8, sqrt((x / .02) ** 2 + ((y - 1.574) / .028) ** 2)) * .9, k = .5 * kn * ss(.0, .05, z) * ss(1.485, 1.505, y), q = nrm([x / .0088, (y - 1.585) / .0125, (z + .012) / .0125]), v = nrm([mix(face.n[i], q[0], k), mix(face.n[i + 1], q[1], k), mix(face.n[i + 2], q[2], k)]); face.n[i] = v[0]; face.n[i + 1] = v[1]; face.n[i + 2] = v[2]; }
+  // lábios: arco do cupido em cima, cheio embaixo
+  const by = 1.5325, lz = zf(0, by), L3 = labio, LA = mc(LAB, '#2a0810', .22), lab = [K(0, by + .0036, lz - .0006, .0105 * L3, by + .0044, lz - .0022, .0036, .0036, LA, { k: .004, verniz: .3 }), K(.0105 * L3, by + .0044, lz - .0022, .0245 * L3, by + .001 + (o.canto || 0) * .5, zf(.0245, by) - .0022, .0036, .0012, LA, { k: .003, verniz: .3 })];
+  const labios = molda([par(...lab), K(-.0095 * L3, by - .0045, lz - .0012, .0095 * L3, by - .0045, lz - .0012, .0046, .0046, LAB, { k: .003, verniz: .3 }), par(K(.0095 * L3, by - .0045, lz - .0012, .0225 * L3, by + (o.canto || 0) * .4, zf(.02, by) - .002, .0042, .001, LAB, { k: .003, verniz: .3 }))], .0034, [], { ao: .004 });
+  const risco = tubo([-1, -.66, -.33, 0, .33, .66, 1].map(k => { const x = k * .0252 * L3, y = by - .0002 + (o.canto || 0) * abs(k) ** 1.6 + (abs(k) < .4 ? -.0006 * (1 - abs(k) * 2) : 0); return [x, y, zf(x, y) + (abs(k) < .95 ? .0024 * (1 - k * k) + .0006 : .0002), .00105 * (1 - .5 * abs(k))]; }), mc(LAB, '#1a0408', .78), { n: 14, lados: 4 });
+  // olho: contorno amendoado y(u), u de -1 (dentro) a 1 (fora)
+  const cimaO = u => F.oh * F.cima * pow(max(0, 1 - pow(abs(u * .96 + .06), 2.3)), .72) + F.canto * u * .8, baixoO = u => -F.oh * .78 * pow(max(0, 1 - pow(abs(u * .98 - .1), 2.6)), .8) + F.canto * u * .8, noOlho = (x, y, s) => [x, y, zf(x, y) + s], O = o.olho || {};
+  const us = [-1, -.94, -.82, -.66, -.45, -.22, 0, .22, .45, .66, .82, .94, 1].map(v => v * .5 + .5), corpoO = (s, cor, vs = [0, .16, .5, 1]) => grade(us, vs, (u, v) => { u = u * 2 - 1; return noOlho(ex + u * F.ow, ey + mix(cimaO(u), baixoO(u), v), s); }, cor, { vira: true });
+  const branco = corpoO(.0010, (u, v) => [mc('#f4ebe6', '#8d7480', v < .1 ? .75 : v < .3 ? .32 : 0), .1, .25]), ci = [ex - .0004, ey + .0008], I1 = O.iris || '#3c1c10', I2 = O.iris2 || '#8f5226';
+  const discoO = (cx, cy, aneis, s, L = 20) => { const g = novo(), P = (x, y) => { const u = lim((x - ex) / F.ow, -1, 1); return noOlho(ex + u * F.ow, ey + min(cimaO(u), max(baixoO(u), y - ey)), s); }; aneis.forEach(([r_, c, e = 0]) => { for (let j = 0; j <= L; j++) { const w = j / L * 2 * PI, q = P(cx + cos(w) * r_, cy + sin(w) * r_), f = e ? mix(1.35, .55, .5 + .5 * sin(w)) : 1; vert(g, q, [0, 0, 1], lin(c).map(v => v * f), e * .22, .6); } }); for (let i = 0; i < aneis.length - 1; i++) for (let j = 0; j < L; j++) { const a = i * (L + 1) + j, c = a + L + 1; g.i.push(a, c, a + 1, a + 1, c, c + 1); } return g; };
+  const R0 = F.ir, iris = discoO(ci[0], ci[1], [[0, '#0b0610'], [R0 * .42, '#0b0610'], [R0 * .48, I1, 1], [R0 * .8, I2, 1], [R0 * .9, I1, 1], [R0 * .93, '#160a12'], [R0, '#160a12']], .0019), luz = l => [discoO(ci[0] + l * -R0 * .34, ci[1] + R0 * .42, [[0, '#ffffff'], [R0 * .25, '#ffffff']], .0026, 9), discoO(ci[0] + l * R0 * .36, ci[1] - R0 * .4, [[0, '#ffe9d2'], [R0 * .12, '#ffe9d2']], .0026, 7)].map(g => { for (let i = 0; i < g.a.length; i += 2) g.a[i] = .9; return g; });
+  const PEST = '#160b12', Cl = o.cilio == null ? (busto ? 1 : .55) : o.cilio, cilioC = tubo([-1, -.7, -.35, 0, .35, .7, .96, 1.16].map((u, i) => { const v = min(u, 1); return noOlho(ex + u * F.ow, ey + cimaO(v) + (i === 7 ? .0036 : .0006), .0022).concat([.0006, .0013, .0018, .0021, .0024, .0025, .0019, .0003][i] * Cl); }), PEST, { n: 18, lados: 5 }), cilioB = tubo([-.5, 0, .5, .98].map((u, i) => noOlho(ex + u * F.ow, ey + baixoO(u) - .0002, .0012).concat([.0002, .0005, .0007, .0009][i])), mc(PEST, pele, .25), { n: 9, lados: 4 });
+  const dobra = tubo([-.86, -.4, .1, .6, 1.02].map((u, i) => noOlho(ex + u * F.ow, ey + cimaO(min(u, .92)) + .0052 - .0012 * abs(u), .0002).concat([.0002, .0008, .001, .0009, .0002][i])), mc(pele, '#2a0f14', .62), { n: 12, lados: 4 });
+  r.osso('cabeca', 'tronco', [0, 1.43, -.01], face, labios, risco, fios.length ? molda(fios, o.celCabelo || .016, o.tintaCabelo || []) : [], dois([branco, iris, cilioC, cilioB, dobra]), luz(1), luz(-1).map(espelha), (o.noRosto || (() => []))(cf));
+  // pálpebra que desce de cima (o piscar é um encolher na vertical)
+  const palp = corpoO(.0034, (u, v) => [v > .9 ? PEST : mc(pele, SOMB, .35), 0, .05], [0, .5, .86, .92, 1]); r.osso('palpS', 'cabeca', [0, ey + F.oh * .8, .09], dois(palp)); r.B.palpS.fino = 1; r.pers.plano = 1;
+  const sy = ey + .0262 + (o.sobAlta || 0), sb = [[-.023, .0008, .55], [-.012, .0026, .95], [.004, .0044, .95], [.018, .0038, .62], [.03, -.001, .12]].map(([a, b, w]) => { const q = frente(cf, ex + a, sy + b); return [q[0], q[1], q[2] + .0004, .0036 * w * (o.sobG || 1)]; });
+  r.par('sob', 'cabeca', [ex, sy, .1], tubo(sb, o.sobCor || cabelo, { n: 12, lados: 5, verniz: .22 })); r.B.sobE.fino = r.B.sobD.fino = 1;
+  r.osso('boca', 'cabeca', [0, by, .1], (() => { const g = grade(16, [0, .5, .8, 1], (u, v) => { const x = cos(u * 2 * PI) * .0165 * v, y = by - .004 + sin(u * 2 * PI) * .011 * v; return [x, y, zf(x, by) + .0042]; }, (u, v) => { const q = sin(u * 2 * PI) * v; return [q > .5 ? '#fff6ea' : q < -.35 ? '#c9505c' : '#2c0a14', 0, .3]; }, { vira: true }); return g; })()); r.B.boca.fino = 1;
+  // braços
+  const bra = (n, l, P) => { const [S, K_, W] = P, d = nrm([W[0] - K_[0], W[1] - K_[1], W[2] - K_[2]]), at = k => [W[0] + d[0] * k, W[1] + d[1] * k, W[2] + d[2] * k], MG = o.manga == null ? 1 : o.manga, cm = o.corManga || camisa, luva = o.luva || pele, dedo = o.dedo || pele, g = o.mangaG || 1;
+    const esp = x => l > 0 ? junta([x]) : espelha(junta([x])), meio = [0, 1, 2].map(i => mix(S[i], K_[i], MG));
+    r.osso('braco' + n, 'tronco', lado([S], l)[0], esp([molda([K(...S, ...K_, .042 * G, .035 * G, MG < 1 ? pele : cm), E(S[0] - .006, S[1] - .004, S[2], .05 * G, .05 * G, .05 * G, cm, { k: .03 }), MG > 0 ? K(...S, ...meio, .05 * G * g, .043 * G * g, cm, { k: .02 }) : []], .022), (o.noBraco || (() => []))(S, K_)]));
+    const mao = at(.042), f = at(.076), h = at(.108), t = at(.132), lat = nrm(cruz(d, [1, 0, 0])), q = (p, i, k, e = 0) => [p[0] + lat[0] * i * k + e, p[1] + lat[1] * i * k, p[2] + lat[2] * i * k], ma = o.antebraco === 'pele' ? pele : cm;
+    r.osso('ante' + n, 'braco' + n, lado([K_], l)[0], esp([molda([K(...K_, ...at(-.1), .036 * G, .034 * G, ma), K(...at(-.12), ...W, .034 * G, .0225 * G, ma, { k: .03 }), E(...mao, .0165, .037, .031, luva, { k: .018 }),
+      [-1.5, -.5, .5, 1.5].map(i => { const c = abs(i + .5) < .6 ? .004 : 0; return [K(...q(f, i, .0152), ...q(h, i, .0142, -.004), .0092, .0084, luva, { k: .006 }), K(...q(h, i, .0142, -.004), ...q([t[0], t[1] + (i > 1 ? .012 : 0) - c, t[2]], i, .0132, -.012), .0084, .0068, dedo, { k: .006 })]; }),
+      K(mao[0] - .004, mao[1] + .014, mao[2] + .02, f[0] - .014, f[1] + .012, f[2] + .04, .0115, .0092, luva, { k: .012 }), K(f[0] - .014, f[1] + .012, f[2] + .04, h[0] - .02, h[1] + .018, h[2] + .042, .009, .0068, dedo, { k: .006 })], .0135), (o['naMao' + n] || (() => []))(mao), (o.noPulso || (() => []))(K_, W)]));
+  };
+  const S0 = [.152 * L, 1.372, -.012], rep = [S0, [.196 * L + .008, 1.12, -.024], [.222 * L + .012, .885, .022]];
+  bra('E', 1, o.bracoE || rep); bra('D', -1, o.bracoD || rep);
+  // pernas: coxa, joelho, panturrilha e bota com salto baixo
+  const lg = o.larga || 1, cp = o.canela || calca, bt = o.cano || .16, pe = o.pe || 1;
+  r.par('coxa', 'quadril', [.076, .9, 0], molda([K(.078, .9, 0, .088, .5, .006, .08 * G, .05 * G * lg, calca), lg > 1.1 ? E(.088, .58, .004, .062 * lg, .1, .062 * lg, calca, { k: .06 }) : []], cl));
+  r.par('canela', ['coxaE', 'coxaD'], [.088, .5, .006], molda([K(.088, .5, .006, .09, .12, -.012, .049 * G * lg, .033 * G, cp), E(.089, .37, -.022, .044 * G, .1, .046 * G, cp, { k: .04 }), o.barraCalca ? K(.088, .5, .006, .09, o.barraCalca, .0, .052 * lg, .058 * lg, calca, { k: .015 }) : [],
+    K(.09, .1, -.014, .089, bt, -.012, .043, .043 + max(0, bt - .16) * .085, bota, { k: .012 }), E(.092, .05, .05, .04 * pe, .04, .092 * pe, bota, { k: .035 }), E(.09, .062, -.018, .038, .055, .042, bota, { k: .03 }), E(.092, .034, .1, .036 * pe, .028, .045 * pe, bota, { k: .03 })], .023, [{ fn: (x, y) => [o.sola || SOMB, ss(.024, .013, y)] }, ...(o.tintaPe || [])]), (o.naBota || (() => []))());
+  return r;
+}
+// mecha enrolada: hélice que cai de um ponto a outro. voltas e raio dão o cacho
+const mecha = (a, b, c, R, v, g, cor, o = {}) => { const n = o.n || Math.round(v * 6), p = []; for (let i = 0; i <= n; i++) { const f = i / n, w = f * v * 2 * PI + (o.fase || 0), k = R * min(1, f * 5) * (1 - .35 * f), u = 1 - f; p.push([u * u * a[0] + 2 * u * f * b[0] + f * f * c[0] + cos(w) * k, u * u * a[1] + 2 * u * f * b[1] + f * f * c[1], u * u * a[2] + 2 * u * f * b[2] + f * f * c[2] + sin(w) * k, g * (f > .86 ? mix(1, .25, (f - .86) / .14) : mix(.8, 1, min(1, f * 4))) * (i % 2 ? .84 : 1.1)]); } return tubo(p, typeof cor === 'function' ? cor : f => { const k = Math.round(f * n) % 2 ? .62 : 1.12; return [mc(cor, o.ponta || cor, f).map(v => v * k), 0, .3]; }, { n: n, lados: o.lados || 5 }); };
+
 // ================================================================ DALVA E OS MORADORES
 const COBRE = '#c4703a', FIO = '#ffc23a', LUZ = '#ffbe45';
-// ---------------- DALVA: acendedora. Rolo de fio aceso e vara de gancho nas costas, lampião e martelo no cinto
+// ---------------- DALVA: acendedora. Jaqueta curta, corpete e botas altas; rolo de fio aceso e vara de gancho nas costas, lampião e martelo no cinto
 DEF.dalva = () => {
-  const PELE = '#a5643f', CAB = '#3a1c1c', COL = '#d9432b', COL2 = '#a82a2a', CRE = '#ffe3b8', CAL = '#28456e';
-  const r = gente({ pele: PELE, cabelo: CAB, camisa: COL, calca: CAL, bota: '#7a4326', cano: .26, sola: '#3a2030', L: .98, Q: 1.02, busto: 1, mangaG: 1.22, punho: .042, antebraco: 'pele', labio: 1.25, nariz: 1.1, canto: .02, olhao: 1.1, cor: LUZ,
-    pers: { cima: -.86, sob: .004, gesto: 1.1 }, celCabelo: .026, olho: { iris: '#5a2a12', iris2: '#c47a2e' },
-    // cabelo cacheado preso no alto, com testa livre e cachinhos soltos
-    cabelos: [E(0, 1.565, -.04, .184, .168, .178, CAB, { k: .03, verniz: .25 }), cachos(0, 1.56, -.03, .172, .158, .165, .042, 58, CAB, p => p[2] < .055 || p[1] > 1.66), par(cachos(.158, 1.46, .035, .014, .05, .012, .023, 5, CAB)), E(0, 1.73, -.1, .07, .05, .07, CAB, { k: .05 })],
-    tintaCabelo: [{ fn: (x, y, z, n) => ['#7a3d2a', ss(.35, .95, n[1]) * .45] }], sobG: 1.15,
-    tintaTronco: [{ x: 0, y: 1.1, z: .16, a: .05, b: .2, c: .12, cor: CRE, soft: .1 }, { fn: (x, y) => [COL2, ss(.9, .86, y) * .7] }],
-    noTronco: () => [
-      // jaqueta curta com barra dobrada, lenço dourado e alça do rolo
-      pano(1.0, .85, .152, .128, .185, .158, COL, COL2, { prega: .025, n: 7, faixa: CRE }), anel(1.262, .088, .084, .036, '#f2a72c', { cai: -.018, onda: .004 }), bola(.05, 1.225, .1, .03, .028, .024, '#f2a72c'), pena(.17, .036, '#f2a72c', '#ffd35a', { r: [PI - .1, 0, .16], t: [.055, 1.22, .112] }), pena(.13, .032, '#f2a72c', '#ffd35a', { r: [PI - .1, 0, -.18], t: [.05, 1.22, .112] }),
-      tubo([[.165, 1.235, -.03, .017], [.1, 1.2, .1, .017], [-.02, 1.05, .132, .017], [-.13, .93, .1, .017], [-.172, .9, .0, .017], [-.1, .93, -.12, .017], [.05, 1.12, -.13, .017], [.15, 1.23, -.07, .017]], '#6a3b28', { n: 34, lados: 6 }), bola(-.02, 1.05, .15, .024, .024, .01, FIO, { brilho: .6, verniz: .8, lados: 9, voltas: 6 }),
-      // rolo de fio de luz: carretel de cobre visto de trás como um sol
-      [0, 1, 2, 3].map(i => mov(anel(0, .125 - (i % 2) * .018, .125 - (i % 2) * .018, .021, FIO, { brilho: .95, lados: 7, verniz: .5 }), { r: [PI / 2, 0, i * .7], t: [0, 1.06, -.155 - i * .022] })), mov(bola(0, 0, 0, .055, .07, .055, COBRE, { verniz: .8, lados: 12 }), { r: [PI / 2, 0, 0], t: [0, 1.06, -.19] }), [0, 1, 2].map(i => mov(tubo([[0, -.14, 0, .011], [0, .14, 0, .011]], COBRE, { n: 1, lados: 6, verniz: .8 }), { r: [0, 0, i * PI / 3 + .3], t: [0, 1.06, -.245] })),
+  const PELE = '#96593f', CAB = '#2c1518', CAB2 = '#7a3a26', COL = '#c93a2c', COL2 = '#8f2028', CRE = '#ffe3b8', CAL = '#25406a', COU = '#6b3a26', COU2 = '#8a5030', BOT = '#4e2c30', ESP = '#46304f', LEN = '#f2a72c', LEN2 = '#ffd35a';
+  // cabelo puxado para trás em mechas e solto num rabo alto de cachos
+  const puxa = []; for (let i = 0; i < 21; i++) { const a = (i / 20 - .5) * 4.5, X = sin(a) * .1, Z = cos(a) * .102 - .012, y0 = 1.677 - abs(a) * .046 - (abs(a) > 1.35 ? (abs(a) - 1.35) * .03 : 0); puxa.push(linha([[X * .885, y0 - .004, Z * .87, .0125], [X * .985, y0 + .042, Z * .82 - .012, .0165], [X * .62, 1.752 - abs(a) * .012, Z * .3 - .06, .017], [0, 1.735, -.115, .015]], i % 2 ? CAB : '#3d1f1c', { k: .005, verniz: .35 })); }
+  const r = adulta({ pele: PELE, cabelo: CAB, camisa: CRE, corManga: COL, calca: CAL, bota: BOT, cano: .4, sola: '#2a1626', busto: 1, manga: 1, mangaG: 1.08, antebraco: 'pele', luva: COU, dedo: PELE, larga: 1.12, labio: 1.05, nariz: 1.05, canto: .0036, rosto: { ow: .0238, oh: .0165, ir: .0148 }, cor: LUZ,
+    pers: { cima: -.76, sob: .002, gesto: 1 }, olho: { iris: '#5a2a12', iris2: '#cf8636' }, olhar: .06, sobG: 1.1,
+    cabelos: [E(0, 1.65, -.0215, .0995, .1085, .1165, CAB, { k: .012, verniz: .3 }), puxa], celCabelo: .0135, tintaCabelo: [{ fn: (x, y, z, n) => [CAB2, ss(.2, .95, n[1]) * .5] }],
+    noRosto: cf => [[1, -1].map(l => [mecha([l * .074, 1.7, .05], [l * .108, 1.68, .068], [l * .1, 1.53, .05], .0065, 4.2, .0072, CAB, { ponta: CAB2, fase: l, n: 30 }), mecha([l * .084, 1.69, .03], [l * .116, 1.65, .04], [l * .106, 1.565, .03], .006, 3, .0062, CAB, { ponta: CAB2, fase: l + 2, n: 21 })]), mecha([.012, 1.73, .062], [.05, 1.735, .112], [.071, 1.625, .082], .0065, 2.6, .0066, CAB, { ponta: CAB2, n: 21 }),
+      dois(bola(.106, 1.553, -.002, .0065, .011, .0065, FIO, { brilho: .7, verniz: .8, lados: 7, voltas: 5 })), [[.024, 1.578], [.034, 1.5745], [.044, 1.577], [.029, 1.569], [.039, 1.567], [.049, 1.57], [-.026, 1.577], [-.036, 1.575], [-.045, 1.578], [-.031, 1.568], [-.041, 1.5665], [-.012, 1.576], [.013, 1.5765]].map(([x, y]) => { const q = frente(cf, x, y); return bola(q[0], q[1], q[2] - .0003, .00115, .00115, .0007, mc(PELE, '#3a1410', .34), { lados: 5, voltas: 4 }); })],
+    // corpete de couro sobre a blusa creme; a jaqueta fica por cima
+    tintaTronco: [{ fn: (x, y) => [ESP, ss(1.155, 1.145, y)] }, { fn: (x, y, z) => ['#c4703a', z > .05 ? ss(.007, .004, abs(x)) * ss(1.15, 1.13, y) : 0] }],
+    noTronco: tr => [
+      // jaqueta curta aberta, gola alta e ombreira de couro
+      pano(1.412, 1.165, .1, .07, .146, .122, COL, COL2, { arco: .82, prega: .018, n: 7, curva: .42, nu: 30 }), pano(1.372, 1.452, .072, .062, .096, .082, COL2, COL, { arco: .72, prega: 0, curva: 1, nu: 22 }),
+      mov(grade(18, 7, (u, v) => { const a = u * 2 * PI, b = v * 1.25; return [sin(b) * cos(a) * .068, cos(b) * .062, sin(b) * sin(a) * .07]; }, (u, v) => [v > .8 ? '#c4703a' : mc(COU2, COU, v), 0, .35], { vira: true, dupla: .006 }), { r: [0, 0, -.62], t: [.158, 1.372, -.012] }), bola(.186, 1.424, -.012, .009, .009, .009, COBRE, { verniz: .9, lados: 7, voltas: 5 }),
+      // lenço dourado: volta no pescoço e duas pontas ao vento nas costas
+      mov(anel(1.44, .062, .058, .021, LEN, { cai: .012, onda: .003, lados: 7 }), { r: [0, PI, 0] }), mov(anel(1.418, .072, .066, .017, LEN2, { cai: .016, onda: .004, lados: 7 }), { r: [0, PI, 0] }), bola(.03, 1.408, .062, .019, .019, .016, LEN),
+      pena(.13, .026, LEN, LEN2, { r: [PI - .12, 0, .2], t: [.034, 1.405, .072] }), pena(.095, .022, LEN, LEN2, { r: [PI - .1, 0, -.12], t: [.026, 1.405, .072] }),
+      // alça do rolo e fivela
+      tubo([[.118, 1.402, -.02, .011], [.07, 1.352, .078, .011], [-.02, 1.235, .112, .011], [-.1, 1.12, .076, .011], [-.12, 1.09, .0, .011], [-.075, 1.12, -.09, .011], [.04, 1.29, -.108, .011], [.11, 1.385, -.055, .011]], COU, { n: 36, lados: 6, verniz: .25 }), bola(-.02, 1.235, .121, .016, .016, .007, FIO, { brilho: .5, verniz: .8, lados: 9, voltas: 6 }), dois([1.13, 1.09, 1.05].map(y => bola(.024, y, .083, .005, .005, .004, COBRE, { verniz: .9, lados: 6, voltas: 4 }))),
+      // carretel de cobre com o fio de luz: visto de trás, um sol
+      [0, 1, 2].map(i => mov(anel(0, .094 - (i % 2) * .012, .094 - (i % 2) * .012, .0145, FIO, { brilho: .95, lados: 6, verniz: .5 }), { r: [PI / 2, 0, i * .7], t: [0, 1.235, -.13 - i * .018] })), mov(bola(0, 0, 0, .036, .05, .036, COBRE, { verniz: .8, lados: 10 }), { r: [PI / 2, 0, 0], t: [0, 1.235, -.155] }), [0, 1, 2].map(i => mov(tubo([[0, -.104, 0, .0075], [0, .104, 0, .0075]], COBRE, { n: 1, lados: 6, verniz: .8 }), { r: [0, 0, i * PI / 3 + .3], t: [0, 1.235, -.186] })), mov(anel(0, .108, .108, .008, COBRE, { lados: 6, verniz: .8 }), { r: [PI / 2, 0, 0], t: [0, 1.235, -.186] }),
       // vara de acendedora em diagonal, com gancho e pavio aceso
-      mov([tubo([[0, -.62, 0, .015], [0, .62, 0, .015]], '#8a5a3a', { n: 2, lados: 7 }), [-.62, -.1, .36, .6].map(y => bola(0, y, 0, .022, .026, .022, COBRE, { verniz: .8, lados: 8, voltas: 5 })), gancho(0, .6, 0, 1.25), bola(0, .755, 0, .034, .05, .034, '#ffd268', { brilho: 1.3, lados: 9, voltas: 7 })], { r: [.06, 0, .62], t: [.02, 1.07, -.285] })],
-    noQuadril: () => [anel(.875, .158, .132, .025, '#6a3b28', { verniz: .3 }), bola(.0, .875, .138, .034, .028, .014, COBRE, { verniz: .9 }), molda([E(-.115, .83, .1, .05, .055, .032, '#7f4a30')], .022), bola(-.115, .85, .134, .012, .012, .008, COBRE, { verniz: .9, lados: 7, voltas: 5 }), tubo([[.07, .87, .13, .006], [.11, .82, .15, .006], [.15, .87, .1, .006]], FIO, { brilho: .8, lados: 5 })],
-    naBota: () => [anel(.265, .072, .068, .017, CRE, { x: .1 }), tubo([[.07, .1, .105, .006], [.1, .115, .11, .006], [.13, .1, .105, .006]], FIO, { lados: 5, brilho: .4 })]
+      mov([tubo([[0, -.6, 0, .0105], [0, .56, 0, .0105]], '#8a5a3a', { n: 2, lados: 7 }), [-.6, -.1, .34, .54].map(y => bola(0, y, 0, .016, .02, .016, COBRE, { verniz: .8, lados: 8, voltas: 5 })), gancho(0, .54, 0, 1.1), bola(0, .672, 0, .025, .038, .025, '#ffd268', { brilho: 1.3, lados: 9, voltas: 7 })], { r: [.05, 0, .66], t: [.015, 1.225, -.212] })],
+    // faixa na cintura com ponta solta, cinto e bolsinha
+    noQuadril: () => [mov(anel(1.005, .112, .09, .017, LEN, { onda: .003 }), { r: [0, PI, 0] }), mov(anel(.985, .118, .095, .015, LEN2, { onda: .003 }), { r: [0, PI, 0] }), mov(pano(0, -.3, .03, .008, .062, .012, LEN, LEN2, { prega: .14, n: 5, curva: 1, faixa: COL, nu: 18 }), { r: [-.1, .55, .05], t: [.09, .985, .075] }), anel(.955, .134, .108, .0145, COU, { verniz: .3, cai: -.012 }), mov(anel(0, .02, .02, .0055, COBRE, { verniz: .9 }), { r: [PI / 2, 0, 0], t: [-.01, .944, .117] }), molda([E(-.118, .9, .055, .034, .042, .03, COU2, { k: .01 }), E(-.121, .922, .058, .036, .022, .032, COU, { k: .01 })], .0165), bola(-.135, .908, .083, .007, .007, .006, COBRE, { verniz: .9, lados: 7, voltas: 5 })],
+    // braçadeira de couro com três voltas de fio aceso
+    noPulso: (c, w) => { const p = k => [0, 1, 2].map(i => mix(c[i], w[i], k)), d = [w[0] - c[0], w[1] - c[1], w[2] - c[2]], incl = [atan2_(-d[2], -d[1]), 0, atan2_(d[0], -d[1])]; return [tubo([[...p(.42), .035], [...p(.7), .0335], [...p(1.03), .029]], COU, { n: 5, lados: 10, verniz: .3 }), [.45, .98].map(k => mov(anel(0, .035 - k * .004, .035 - k * .004, .0055, COBRE, { verniz: .9 }), { r: incl, t: p(k) })), [.62, .7, .78].map(k => mov(anel(0, .0345, .0345, .004, FIO, { brilho: .85, lados: 5 }), { r: incl, t: p(k) }))]; },
+    // bota alta: dobra creme, cadarço de fio e tira
+    naBota: () => [anel(.398, .066, .066, .0135, CRE, { x: .089, z: -.012 }), mov(anel(0, .049, .054, .008, COU, { verniz: .3 }), { r: [.12, 0, 0], t: [.091, .125, -.004] }), [.19, .24, .29, .34].map(y => tubo([[.068, y, .043 + (y - .19) * .06, .0032], [.09, y + .014, .049 + (y - .19) * .05, .0032], [.112, y, .043 + (y - .19) * .06, .0032]], FIO, { n: 4, lados: 4, brilho: .4 }))]
   });
-  const M = [.243, .93, .012];
-  r.par('punho', ['anteE', 'anteD'], [.262, .99, -.012], anel(0, .052, .052, .019, CRE).p ? mov(anel(0, .05, .05, .02, CRE), { r: [.18, 0, .2], t: [.272, .95, -.004] }) : []); // manga dobrada
-  // coque de cachos amarrado com fio de luz (balança)
-  r.osso('coque', 'cabeca', [0, 1.72, -.1], molda([E(0, 1.83, -.14, .115, .1, .11, CAB, { k: .04 }), cachos(0, 1.835, -.145, .118, .1, .115, .05, 34, CAB), K(0, 1.72, -.09, 0, 1.8, -.13, .06, .07, CAB)], .028, [{ fn: (x, y, z, n) => ['#7a3d2a', ss(.3, .95, n[1]) * .5] }]), mov(anel(0, .078, .078, .016, FIO, { brilho: 1.1 }), { r: [-.45, 0, 0], t: [0, 1.738, -.105] }), tubo([[.05, 1.735, -.16, .009], [.1, 1.66, -.2, .008], [.09, 1.58, -.215, .004]], FIO, { brilho: 1, lados: 5 }));
-  r.osso('lampiao', 'quadril', [.185, .84, .0], tubo([[.17, .87, 0, .009], [.2, .85, 0, .009], [.205, .81, 0, .009]], '#6a3b28', { n: 4, lados: 5 }), lampiao(.208, .69, 0, .066)); r.halo('lampiao', [.208, .69, 0], '#ff9a30', .62, .42);
-  r.osso('martelo', 'quadril', [-.175, .86, -.03], tubo([[-.185, .9, -.04, .013], [-.2, .63, -.05, .014]], '#9a6840', { n: 2, lados: 7 }), tubo([[-.185, .905, -.115, .026], [-.185, .905, -.1, .034], [-.185, .905, -.045, .024], [-.185, .905, .02, .03], [-.185, .905, .03, .004]], '#8d93ad', { n: 8, lados: 8, reto: 1, verniz: .9 }), bola(-.185, .905, -.116, .025, .025, .004, '#aab0c8', { verniz: .9, lados: 8, voltas: 5 }));
-  r.halo('tronco', [0, 1.06, -.26], '#ffab2e', .75, .22);
-  r.extra = (b, s) => { b.coque.rotation.set(s.passada * .12 + onda(s, 1.7) * .02 - s.fes * s.pulo * .2, 0, onda(s, 1.2) * .03 + sin(s.ph) * .08 * s.mv); b.lampiao.rotation.set(sin(s.ph + .6) * .35 * s.mv + onda(s, 1.9) * .04, 0, .06 + abs(sin(s.ph)) * .16 * s.mv + s.fes * .2); b.martelo.rotation.set(sin(s.ph + 3) * .16 * s.mv, 0, -.04 * s.mv); };
+  r.par('punho', ['bracoE', 'bracoD'], [.196, 1.12, -.024], mov(anel(0, .046, .046, .0125, CRE), { r: [.05, 0, .17], t: [.2, 1.135, -.023] })); // manga dobrada no cotovelo
+  // rabo de cachos amarrado com fio de luz (balança com o passo)
+  const tufo = []; for (let i = 0; i < 19; i++) { const a = i * 2.39996, k = sqrt((i + .5) / 19), x = cos(a) * k, z = sin(a) * k, c = 1.42 + .1 * (1 - k) + .035 * sin(i * 4.7) + max(0, z) * .1; tufo.push(mecha([x * .018, 1.752, -.128 + z * .016], [x * .13, 1.835 + .03 * (1 - k), -.19 + z * .1], [x * .105, c, -.2 + z * .06 - .012], .015, 3.2 - k, .0175, CAB, { ponta: CAB2, fase: i * 1.3, n: 20, lados: 5 })); }
+  r.osso('coque', 'cabeca', [0, 1.735, -.115], tufo, molda([E(0, 1.77, -.165, .06, .05, .05, CAB, { verniz: .3 }), E(0, 1.68, -.195, .062, .09, .042, CAB, { verniz: .3, k: .06 })], .022), mov(anel(0, .032, .032, .009, FIO, { brilho: 1.1 }), { r: [-.75, 0, 0], t: [0, 1.75, -.126] }), [[.07, 1.6, -.262], [-.05, 1.56, -.262], [.02, 1.66, -.285], [-.095, 1.63, -.21]].map(q => bola(...q, .0225, .014, .0225, COBRE, { verniz: .9, lados: 8, voltas: 4 })));
+  r.osso('lampiao', 'quadril', [.145, .95, .0], tubo([[.13, .965, 0, .006], [.156, .95, 0, .006], [.166, .915, 0, .006]], COU, { n: 4, lados: 5 }), lampiao(.17, .832, 0, .048)); r.halo('lampiao', [.17, .832, 0], '#ff9a30', .5, .4);
+  r.osso('martelo', 'quadril', [-.135, .955, -.04], tubo([[-.142, .985, -.05, .0095], [-.158, .74, -.06, .0105]], '#9a6840', { n: 2, lados: 7 }), tubo([[-.142, .99, -.108, .019], [-.142, .99, -.098, .025], [-.142, .99, -.056, .0175], [-.142, .99, -.008, .022], [-.142, .99, 0, .003]], '#8d93ad', { n: 8, lados: 8, reto: 1, verniz: .9 }), bola(-.142, .99, -.109, .018, .018, .003, '#aab0c8', { verniz: .9, lados: 8, voltas: 5 }));
+  r.halo('tronco', [0, 1.235, -.2], '#ffab2e', .6, .2);
+  r.extra = (b, s) => { b.coque.rotation.set(-.06 + s.passada * .16 + onda(s, 1.7) * .025 + sin(s.ph * 2) * .05 * s.mv - s.fes * s.pulo * .2, 0, onda(s, 1.2) * .03 + sin(s.ph) * .1 * s.mv); b.lampiao.rotation.set(sin(s.ph + .6) * .35 * s.mv + onda(s, 1.9) * .04, 0, .06 + abs(sin(s.ph)) * .16 * s.mv + s.fes * .2); b.martelo.rotation.set(sin(s.ph + 3) * .16 * s.mv, 0, -.04 * s.mv); };
   return r;
 };
 // ---------------- DONA CIDÁLIA: a acendedora de antes. A velha vara virou bengala; turbante e xale
@@ -487,9 +557,9 @@ function animar(b, s, t, move, st, r) {
   // festa: dois pulinhos por ciclo, com agachada antes
   const cf = (e * 1.5 * (p.curva ? .8 : 1)) % 1, pul = st !== 'cheer' ? 0 : cf < .25 ? -sin(cf / .25 * PI) * .35 : cf < .75 ? 4 * ((cf - .25) / .5) * (1 - (cf - .25) / .5) : -sin((cf - .75) / .25 * PI) * .3; seg('pulo', pul, 34); const ag = max(0, -s.pulo), ar = max(0, s.pulo);
   // pernas
-  let chao = 1e9; for (const [n, l] of [['E', 0], ['D', PI]]) {
+  const pn = p.perna || [.76, .33, .43]; let chao = 1e9; for (const [n, l] of [['E', 0], ['D', PI]]) {
     const q = s.ph + l, f = sin(q) * amp + .06 * c * m, k = max(0, cos(q)) * mix(.75, 1.45, c) * m + .05 + ag * 1.3 + ar * .5 + (l ? .1 : 0) * max(0, -peso) * (1 - m) + (l ? 0 : .1) * max(0, peso) * (1 - m) + (p.curva ? .1 : 0), co = f + k * .5 * (m > .3 ? .3 : 1);
-    b['coxa' + n].rotation.set(-co, 0, (l ? -1 : 1) * (.02 + ar * .12)); b['canela' + n].rotation.x = k; chao = min(chao, .76 - .33 * cos(co) - .43 * cos(co - k));
+    b['coxa' + n].rotation.set(-co, 0, (l ? -1 : 1) * (.02 + ar * .12)); b['canela' + n].rotation.x = k; chao = min(chao, pn[0] - pn[1] * cos(co) - pn[2] * cos(co - k));
   }
   b.quadril.position.y = b.quadril.p0.y - chao + (s.b2 * .05 * c * m) + ar * .3 * (p.curva ? .35 : 1) + resp * .003; b.quadril.position.x = peso * .012 * (1 - m);
   b.quadril.rotation.set(mix(.03, .16, c) * m, sin(s.ph) * -.13 * m, peso * .025 * (1 - m) + sin(s.ph) * .035 * m);
@@ -505,7 +575,7 @@ function animar(b, s, t, move, st, r) {
   if (s.sin > .01) { const q = s.sin; b.bracoD.rotation.x = mix(b.bracoD.rotation.x, -2.55, q); b.bracoD.rotation.z = mix(b.bracoD.rotation.z, -.22, q); b.anteD.rotation.x = mix(b.anteD.rotation.x, -.25, q); b.cabeca.rotation.x -= .16 * q; } // braço ao alto com a luz
   // rosto: piscar irregular, olhar que acompanha a emoção, sobrancelhas e boca
   const bl = floor(t / 2.9 + s.sem), h = abs(sin(bl * 91.7 + s.sem * 13)) % 1, tb = ((t / 2.9 + s.sem) % 1) * 2.9 - .3 - h * 1.5, pz = x => x > 0 && x < .2 ? 1 - abs(x - .1) / .1 : 0, pi = lim(max(pz(tb), h > .72 ? pz(tb - .3) : 0) * 1.5);
-  b.palpS.rotation.x = mix(p.cima - .2 - s.fes * .05 + s.pen * .08, .16, pi); b.palpI.rotation.x = -mix(-1.2 + s.fes * 1.05 + s.fal * .22, -.12, pi);
+  if (p.plano) { const f = max(pi, s.fes * .3); b.palpS.visible = f > .06; b.palpS.scale.y = max(.05, f); } else { b.palpS.rotation.x = mix(p.cima - .2 - s.fes * .05 + s.pen * .08, .16, pi); b.palpI.rotation.x = -mix(-1.2 + s.fes * 1.05 + s.fal * .22, -.12, pi); }
   const enf = s.fal * max(0, onda(s, 2.3 * v)) * .016; for (const [n, l] of [['sobE', 1], ['sobD', -1]]) { b[n].position.y = b[n].p0.y + p.sob + s.fes * .018 + enf + s.pen * (l > 0 ? .02 : -.004) - pi * .004; b[n].rotation.z = l * (-(p.aflito || 0) - s.fes * .1 + s.pen * (l > 0 ? .02 : -.12)); }
   const silaba = abs(sin(t * 10.5) * sin(t * 6.7 + s.sem * 4)) * (sin(t * 1.9 + s.sem) > -.75 ? 1 : 0), a = max(s.fal * lim(silaba * 1.25), s.fes * (.85 + .15 * sin(t * 9)), c * m * .22 * (.5 + .5 * sin(s.ph))); b.boca.visible = a > .08; b.boca.scale.set(mix(.72, 1.35, max(a * .45, s.fes)), max(.05, a * (1 + .35 * s.fes)), 1);
   if (r.extra) r.extra(b, s);
@@ -534,7 +604,7 @@ function make(T, id) {
   }
   b.raiz.scale.setScalar(r.tam);
   const halos = (r.halos || []).map(h => { const m = new T.Sprite(new T.SpriteMaterial({ map: haloTex(T), color: new T.Color(h.cor).convertSRGBToLinear(), blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: h.op, fog: false })), p = r.B[h.osso].piv; m.scale.set(h.tam, h.tam, 1); m.position.set(h.p[0] - p[0], h.p[1] - p[1], h.p[2] - p[2]); b[h.osso].add(m); return { m, op: h.op }; });
-  const u = mat.userData.u, D = { id, height: r.height, mouth: new T.Vector3(...r.boca).multiplyScalar(r.tam), glow: r.cor, lamp: 1, flash: 0, bones: b, meshes: malhas, triangles: tri };
+  const u = mat.userData.u, D = { id, height: r.height, meio: r.meio, mouth: new T.Vector3(...r.boca).multiplyScalar(r.tam), glow: r.cor, lamp: 1, flash: 0, bones: b, meshes: malhas, triangles: tri };
   D.anim = (t, move, state) => { animar(b, s, t, move, state || 'idle', r); const l = D.lamp * (1 + .07 * sin(t * 3.1 + s.sem * 6)); u.uPulso.value = l; u.uFlash.value = D.flash; for (const h of halos) h.m.material.opacity = h.op * l; };
   D.dispose = () => { mat.dispose(); halos.forEach(h => h.m.material.dispose()); };
   grupo.userData = D; D.anim(0, 0, 'idle'); s.t = null; return grupo;

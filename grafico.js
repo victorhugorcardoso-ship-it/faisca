@@ -125,8 +125,8 @@ function corpo(s, gente) {
   if (gente) s.fragmentShader = 'uniform vec3 uPele;\n' + s.fragmentShader;
   veste(s, { corpo: `#include <normal_fragment_maps>
 { vec3 w=abs(normalize(vGN));vec2 q=w.x>w.y&&w.x>w.z?vGP.zy:w.y>w.z?vGP.xz:vGP.xy;float k=(1.-smoothstep(${gente ? '.06,.2' : '.12,.4'},vAux.y))*(1.-min(vAux.x*2.,1.));
-${gente ? 'vec3 cd=normalize(vColor+.001),cp=normalize(uPele+.001);k*=smoothstep(.06,.16,distance(cd,cp));vec3 gu=vec3(q*1.7,12.);' : 'float cs=smoothstep(.12,.35,vAux.y)*(1.-smoothstep(.6,.68,vAux.y))*(1.-min(vAux.x*2.,1.));vec3 gu=vec3(q*(cs>.5?1.25:1.5),1.);k=max(k*.8,cs);'}
-if(k>.02){vec4 r=texture(gRel,gu);normal=gRelevo(normal,gu.xy,r.xy,k*${gente ? '.8' : '.8'});gCav=mix(1.,r.a,k*.9);float gl=texture(gCor,gu).g*2.;diffuseColor.rgb*=mix(1.,gl,k*${gente ? '.55' : '.6'});} }` });
+${gente ? 'vec3 cd=normalize(vColor+.001),cp=normalize(uPele+.001);k*=smoothstep(.06,.16,distance(cd,cp));vec3 gu=vec3(q*6.5,12.);' : 'float cs=smoothstep(.12,.35,vAux.y)*(1.-smoothstep(.6,.68,vAux.y))*(1.-min(vAux.x*2.,1.));vec3 gu=vec3(q*(cs>.5?1.25:1.5),1.);k=max(k*.8,cs);'}
+if(k>.02){vec4 r=texture(gRel,gu);normal=gRelevo(normal,gu.xy,r.xy,k*${gente ? '.5' : '.8'});gCav=mix(1.,r.a,k*.9);float gl=texture(gCor,gu).g*2.;diffuseColor.rgb*=mix(1.,gl,k*${gente ? '.35' : '.6'});} }` });
   s.fragmentShader = s.fragmentShader.replace('uRim*rim*', 'mix(uRim*1.15,gSolC*.5,smoothstep(-.1,.7,dot(normal,(viewMatrix*vec4(${SOL.map(v => v.toFixed(3))},0.)).xyz)))*rim*gRimK*'.replace('${SOL.map(v => v.toFixed(3))}', SOL.map(v => v.toFixed(3)).join())).replace('float rim=', 'float gRimK=1.;float rim='); }
 
 // ar: a névoa esquenta para o lado do sol e assenta nas partes baixas. Vale para todos os materiais do three
@@ -217,6 +217,10 @@ function desenhar(cena, cam) { // troca o ren.render do jogo
   if (!b3.irmao) b3.irmao = b3.clone(); passe(mB, b1, b3, 1.6 / b1.width, 0); passe(mB, b3, b3.irmao, 0, 1.6 / b3.height); passe(mB, b3.irmao, b3, 2.4 / b3.width, 0); } // brilho largo
   mF.uniforms.b1.value = b1.texture; mF.uniforms.b2.value = b3.texture; mF.uniforms.asp.value = v.x / v.y; passe(mF, alvo, null, 0, 0); ren.shadowMap.autoUpdate = ac; ren.shadowMap.needsUpdate = nu; return tri; }
 
+// desenha uma vez tudo o que existe, num canto de 4 pixels: programas, modelos e texturas ficam prontos antes do passeio
+function aquecer(cena, cam) { if (!ren.capabilities.isWebGL2) return; if (!alvo) { const v = ren.getDrawingBufferSize(new T.Vector2()); prepara(max(2, round(v.x * est.esc)), max(2, round(v.y * est.esc)), 4); }
+  alvo.viewport.set(0, 0, 4, 4); alvo.scissor.set(0, 0, 4, 4); alvo.scissorTest = true; ren.setRenderTarget(alvo); ren.render(cena, cam); alvo.viewport.set(0, 0, larg, alt); alvo.scissor.set(0, 0, larg, alt); alvo.scissorTest = false; ren.setRenderTarget(null); }
+
 // sombra de contato de quem anda: discos macios, uma chamada só
 let mch = null; function manchas(cena, L) {
   if (!mch) { const g = new T.PlaneGeometry(2, 2).rotateX(-PI / 2); mch = new T.InstancedMesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float a=smoothstep(1.,.05,length(u)*2.);gl_FragColor=vec4(.09,.03,.17,a*a*.62);}' }), 16); mch.frustumCulled = false; mch.renderOrder = 1; cena.add(mch); }
@@ -225,5 +229,5 @@ let mch = null; function manchas(cena, L) {
 // ================================================================ 5. qualidade
 const est = { nivel: 3, auto: true, esc: 1, brilho: true, // esc: fração da resolução em que a cena é desenhada; o acabamento devolve o tamanho cheio
   NOMES: ['Automática', 'Leve', 'Média', 'Alta'] };
-return { MAT, METROS, desenha, criar, veste, folhagem, corpo, manchas, mapa, desenhar, U, PR, est, get rico() { return tex2; }, get texturas() { return tex2 ? N * N * 4 * CAMADAS * 2 * 4 / 3 : 0; } };
+return { MAT, METROS, desenha, criar, veste, folhagem, corpo, manchas, mapa, desenhar, aquecer, U, PR, est, get rico() { return tex2; }, get texturas() { return tex2 ? N * N * 4 * CAMADAS * 2 * 4 / 3 : 0; } };
 })();
