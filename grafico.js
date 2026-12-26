@@ -1,0 +1,229 @@
+/* Faísca: acabamento da praça. window.GRAFICO
+   1. texturas: 14 camadas de 512x512 desenhadas por código (cor que multiplica a do vértice, relevo, rugosidade, cavidade)
+   2. veste(material): acrescenta a qualquer MeshStandardMaterial a luz da praça (céu, sombra de contato, lampiões, contorno) e, se pedido, as texturas
+   3. mapa da praça: visto do alto, guarda quanto cada ponto está encostado em algo e a luz dos lampiões
+   4. imagem final: brilho suave, cor e vinheta em um passe
+   5. qualidade: 3 Alta, 2 Média, 1 Leve
+   Texturas em camadas pedem WebGL 2 (iOS 15 ou mais novo). Em WebGL 1 tudo abre igual, só que sem relevo e sem o passe final. */
+window.GRAFICO = (() => {
+'use strict';
+const { sin, cos, abs, min, max, PI, hypot, floor, sqrt, round, pow } = Math;
+const lim = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, mix = (a, b, k) => a + (b - a) * k, ss = (a, b, x) => { x = lim((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const MAT = { liso: 0, reboco: 1, pedra: 2, bloco: 3, laje: 4, madeira: 5, tabuado: 6, telha: 7, palha: 8, grama: 9, terra: 10, folha: 11, tecido: 12, rocha: 13 }, CAMADAS = 14;
+// quantos metros cabem em um ladrilho de cada textura
+const METROS = [1.6, 2.4, 1.9, 1.7, 3.2, 1.1, 1.3, 1.5, 1.6, 2.2, 3.2, 1.1, .5, 2.6];
+
+// ================================================================ 1. texturas
+const N = 512, NN = N * N, Q = N - 1;
+let sem = 1; const R = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
+function ruido(kx, ky = kx) { // ruído suave que emenda nas bordas
+  const g = new Float32Array(kx * ky), o = new Float32Array(NN); for (let i = 0; i < g.length; i++) g[i] = R();
+  const x0 = new Int32Array(N), x1 = new Int32Array(N), fx = new Float32Array(N); for (let i = 0; i < N; i++) { const a = i / N * kx, b = floor(a), f = a - b; x0[i] = b; x1[i] = (b + 1) % kx; fx[i] = f * f * (3 - 2 * f); }
+  for (let j = 0; j < N; j++) { const a = j / N * ky, b = floor(a), f0 = a - b, f = f0 * f0 * (3 - 2 * f0), r0 = b * kx, r1 = (b + 1) % ky * kx, l = j * N; for (let i = 0; i < N; i++) { const p = g[r0 + x0[i]], q = g[r1 + x0[i]], u = p + (g[r0 + x1[i]] - p) * fx[i], v = q + (g[r1 + x1[i]] - q) * fx[i]; o[l + i] = u + (v - u) * f; } }
+  return o; }
+function soma(...l) { const o = new Float32Array(NN); for (const [a, k] of l) for (let i = 0; i < NN; i++) o[i] += a[i] * k; return o; }
+const fbm = k => soma([ruido(k), .5], [ruido(k * 2), .27], [ruido(k * 4), .15], [ruido(min(256, k * 8)), .08]);
+function borra(a, r) { // média em caixa, com emenda
+  const t = new Float32Array(NN), o = new Float32Array(NN), w = 1 / (2 * r + 1);
+  for (let j = 0; j < N; j++) { const l = j * N; let s = 0; for (let i = -r; i <= r; i++) s += a[l + (i & Q)]; for (let i = 0; i < N; i++) { t[l + i] = s * w; s += a[l + ((i + r + 1) & Q)] - a[l + ((i - r) & Q)]; } }
+  for (let i = 0; i < N; i++) { let s = 0; for (let j = -r; j <= r; j++) s += t[(j & Q) * N + i]; for (let j = 0; j < N; j++) { o[j * N + i] = s * w; s += t[((j + r + 1) & Q) * N + i] - t[((j - r) & Q) * N + i]; } }
+  return o; }
+// pedras soltas (células): borda (distância à vizinha) e número da pedra
+function celulas(kx, ky, solto, w) { const px = [], py = []; for (let i = 0; i < kx * ky; i++) { px.push(.5 + (R() - .5) * solto); py.push(.5 + (R() - .5) * solto); } const e = new Float32Array(NN), id = new Int16Array(NN), d1 = new Float32Array(NN);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, u = i / N * kx + (w ? w[s] * w.k : 0), v = j / N * ky + (w ? w[(s + 7919) % NN] * w.k : 0), a = floor(u), b = floor(v); let m1 = 9, m2 = 9, q = 0; for (let y = b - 1; y <= b + 1; y++) for (let x = a - 1; x <= a + 1; x++) { const c = ((x % kx) + kx) % kx + (((y % ky) + ky) % ky) * kx, dx = x + px[c] - u, dy = y + py[c] - v, d = dx * dx + dy * dy; if (d < m1) { m2 = m1; m1 = d; q = c; } else if (d < m2) m2 = d; } d1[s] = sqrt(m1); e[s] = sqrt(m2) - d1[s]; id[s] = q; }
+  return { e, id, d1 }; }
+// pedras cortadas em fiadas: distância à borda em pixels, com cantos redondos
+function fiadas(alturas, larg, w, kw, canto) { const e = new Float32Array(NN), id = new Int16Array(NN), T = alturas.reduce((a, b) => a + b, 0), Y = [0]; for (const a of alturas) Y.push(Y[Y.length - 1] + a / T * N); let n = 0; const F = alturas.map(() => { const c = []; let x = 0; while (x < 1 - larg * .45) { c.push(x * N); x += larg * (.7 + R() * .75); } if (1 - c[c.length - 1] / N < larg * .5 && c.length > 2) c.pop(); const d = R() * N, i0 = n; n += c.length; return { c, d, i0 }; });
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, x = (i + (w ? (w[s] - .5) * kw : 0) + N) % N, y = (j + (w ? (w[(s + 9973) % NN] - .5) * kw : 0) + N) % N; let l = 0; while (l < alturas.length - 1 && y >= Y[l + 1]) l++; const f = F[l], X = (x + f.d) % N; let k = f.c.length - 1; while (k > 0 && X < f.c[k]) k--; const a = f.c[k], b = k === f.c.length - 1 ? N : f.c[k + 1], dx = min(X - a, b - X), dy = min(y - Y[l], Y[l + 1] - y); e[s] = dx < canto && dy < canto ? canto - hypot(canto - dx, canto - dy) : min(dx, dy); id[s] = f.i0 + k; }
+  return { e, id, n }; }
+const sorte = (n, s) => { const o = []; sem = s; for (let i = 0; i < n; i++) o.push([R(), R(), R()]); return o; };
+
+function desenha() { // devolve os dois blocos de dados: cor (rgb x2, altura) e relevo (normal xy, rugosidade, cavidade)
+  const cor = new Uint8Array(NN * 4 * CAMADAS), rel = new Uint8Array(NN * 4 * CAMADAS);
+  const poe = (c, H, forca, raio, f) => { // f(s) -> [r,g,b,rug]; relevo e cavidade saem da altura
+    const bl = borra(H, raio), o = c * NN * 4; let soma = 0; const C = new Float32Array(NN * 3), Ru = new Float32Array(NN), q = [1, 1, 1, .8];
+    for (let s = 0; s < NN; s++) { f(s, q); C[s * 3] = q[0]; C[s * 3 + 1] = q[1]; C[s * 3 + 2] = q[2]; Ru[s] = q[3]; soma += (q[0] + q[1] + q[2]) / 3; } const nm = 1 / (soma / NN); // média 1: a cor do vértice continua mandando
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, k = o + s * 4, dx = (H[j * N + ((i + 1) & Q)] - H[j * N + ((i - 1) & Q)]) * forca, dy = (H[((j + 1) & Q) * N + i] - H[((j - 1) & Q) * N + i]) * forca, l = 1 / sqrt(dx * dx + dy * dy + 1), cv = lim(1 - max(0, bl[s] - H[s]) * 2.6);
+      cor[k] = lim(C[s * 3] * nm * 127.5, 0, 255); cor[k + 1] = lim(C[s * 3 + 1] * nm * 127.5, 0, 255); cor[k + 2] = lim(C[s * 3 + 2] * nm * 127.5, 0, 255); cor[k + 3] = lim(H[s]) * 255; rel[k] = 127.5 - dx * l * 127.5; rel[k + 1] = 127.5 - dy * l * 127.5; rel[k + 2] = lim(Ru[s]) * 255; rel[k + 3] = cv * 255; } };
+  const tom = (q, r, g, b, v) => { q[0] = r * v; q[1] = g * v; q[2] = b * v; };
+  sem = 5; const f3 = fbm(3), f6 = fbm(6), f12 = fbm(12), f40 = fbm(40), g90 = ruido(90), g200 = ruido(200), g256 = ruido(256);
+  { const p = soma([ruido(5, 60), .5], [ruido(60, 7), .3], [f40, .3]), H = soma([p, .5], [f12, .4], [g200, .05]); poe(0, H, 1.6, 6, (s, q) => { tom(q, 1, 1, 1, .93 + .14 * p[s] + .1 * (f6[s] - .5)); q[3] = .72 + .2 * p[s]; }); } // liso pintado
+  { // reboco: desempenadeira, manchas e uma ou outra rachadura
+    sem = 21; const a = ruido(9, 34), b = ruido(30, 8), c = celulas(3, 3, .9, Object.assign(f12.map(v => v), { k: 1.6 })), mz = fbm(4), H = new Float32Array(NN), ra = new Float32Array(NN); for (let s = 0; s < NN; s++) { ra[s] = (1 - ss(.006, .024, c.e[s])) * ss(.52, .64, mz[s]); H[s] = +.5 + .12 * (a[s] - .5) + .12 * (b[s] - .5) + .42 * (f12[s] - .5) + .1 * (g90[s] - .5) - ra[s] * .3; }
+    poe(1, H, 5, 9, (s, q) => { const m = ss(.35, .7, f3[s]), v = .86 + .24 * f6[s] + .05 * (a[s] - .5) + .1 * (H[s] - .5) - ra[s] * .3; tom(q, 1.02 - m * .02, 1 - m * .035, .96 - m * .06, v); q[3] = .86 + .12 * (g90[s] - .5); }); }
+  { // pedra de campo: arredondada, cada uma de uma cor, junta funda com musgo
+    sem = 33; const w = Object.assign(f12.map(v => v - .5), { k: .5 }), c = celulas(6, 7, .72, w), t = sorte(42, 91), H = new Float32Array(NN); for (let s = 0; s < NN; s++) { const e = c.e[s], p = ss(.03, .2, e); H[s] = p * (.45 + .4 * sqrt(min(1, e * 1.5)) + .16 * (t[c.id[s]][0] - .5)) + .22 * (f40[s] - .5) * p + .1 * f12[s]; }
+    poe(2, H, 7, 10, (s, q) => { const k = t[c.id[s]], p = ss(.03, .13, c.e[s]), v = (.78 + .42 * k[0]) * (.86 + .3 * f40[s]) * mix(.5, 1, p), mu = (1 - p) * ss(.45, .6, f6[s]); tom(q, mix(.95, 1.08, k[1]) * (1 - .12 * mu), 1 + .06 * mu, mix(1.06, .9, k[1]) * (1 - .2 * mu), v); q[3] = mix(.95, .68 + .15 * f40[s], p); }); }
+  { // bloco cortado: fiadas regulares para bases, chaminés e fonte
+    sem = 47; const c = fiadas([1, .8, 1.1, .9, 1, .85], .27, f12, 9, 11), t = sorte(c.n, 17), H = new Float32Array(NN); for (let s = 0; s < NN; s++) { const p = ss(1.5, 9, c.e[s]); H[s] = p * (.72 + .16 * (t[c.id[s]][0] - .5)) + p * .3 * (f40[s] - .5) + .08 * f6[s] - p * .16 * ss(.62, .8, f12[s]); }
+    poe(3, H, 7, 9, (s, q) => { const k = t[c.id[s]], p = ss(1, 6, c.e[s]), v = (.84 + .3 * k[0]) * (.84 + .32 * f40[s]) * mix(.52, 1, p); tom(q, mix(.96, 1.07, k[1]), 1, mix(1.05, .92, k[1]), v); q[3] = mix(.95, .66 + .2 * f40[s], p); }); }
+  { // laje da praça: grande, gasta no meio, borda lascada
+    sem = 59; const c = fiadas([1.05, .85, 1.15, .95], .3, f6, 26, 20), t = sorte(c.n, 29), H = new Float32Array(NN); for (let s = 0; s < NN; s++) { const k = t[c.id[s]], q = c.e[s] + (f40[s] - .5) * 10, p = ss(1, 9, q), lasca = ss(.6, .72, f12[s]) * ss(18, 4, c.e[s]); H[s] = p * (.7 + .2 * (k[0] - .5) + .14 * (k[2] - .5) * ((s & Q) / N - .5)) + p * .16 * (f12[s] - .5) + p * .16 * (f40[s] - .5) - lasca * .28 + (1 - p) * .12 * g90[s]; }
+    poe(4, H, 7.5, 9, (s, q) => { const k = t[c.id[s]], p = ss(1, 7, c.e[s] + (f40[s] - .5) * 10), v = (.8 + .36 * k[0]) * (.82 + .28 * f12[s] + .16 * f40[s]) * mix(.5, 1, p), mu = (1 - p) * ss(.4, .55, f3[s]); tom(q, mix(.96, 1.07, k[1]) * (1 - .1 * mu), 1 + .06 * mu, mix(1.06, .91, k[1]) * (1 - .22 * mu), v); q[3] = mix(.96, .5 + .34 * f40[s], p); }); }
+  const veio = (kx, ky, s0) => { sem = s0; const w = ruido(4, 2), a = ruido(kx, ky), b = ruido(kx * 3, ky * 2), o = new Float32Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, x = (i + floor((w[s] - .5) * 46) + N) & Q, r = j * N + x; o[s] = .5 * a[r] + .3 * b[r] + .2 * abs(sin(a[r] * 16)); } return o; };
+  { const v = veio(26, 3, 71), H = soma([v, .8], [g200, .05], [f6, .15]); poe(5, H, 5.5, 5, (s, q) => { const k = .72 + .5 * v[s] + .16 * (f6[s] - .5); tom(q, 1.03, 1, .93, k); q[3] = .84 - .22 * v[s]; }); } // madeira: veio ao longo de v
+  { // tábuas lado a lado
+    const v = veio(30, 3, 83), n = 6, t = sorte(n, 7), H = new Float32Array(NN), e = new Float32Array(NN); for (let s = 0; s < NN; s++) { const x = (s & Q) / N * n, f = x - floor(x), d = min(f, 1 - f); e[s] = ss(.015, .06, d); H[s] = e[s] * (.62 + .2 * (t[floor(x)][0] - .5)) + .28 * (v[s] - .4) * e[s]; } poe(6, H, 6.5, 7, (s, q) => { const k = t[floor((s & Q) / N * n)], b = (.8 + .34 * k[0]) * (.72 + .5 * v[s]) * mix(.42, 1, e[s]); tom(q, 1.03, mix(.96, 1.02, k[1]), mix(.88, .99, k[1]), b); q[3] = .86 - .2 * v[s]; }); }
+  { // telha em escama: 6 fiadas de 6, ponta redonda para baixo (v cresce para cima do telhado)
+    const n = 6, t = sorte(n * n, 41), H = new Float32Array(NN), id = new Int16Array(NN), bd = new Float32Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, x = i / N * n, y = j / N * n; let alt = 0, q = 0, b = 0; const r0 = floor(y); for (let l = r0 + 1; l >= r0 - 1; l--) { const X = x + (((l % 2) + 2) % 2 ? .5 : 0), c = floor(X), f = X - c - .5, py = y - l, ponta = .46 - sqrt(max(0, .235 - f * f)) * .92, d = py - ponta + (abs(f) > .485 ? -.5 : 0); if (d > 0 && py < 1.5) { const k = t[(((l % n) + n) % n) * n + ((c % n) + n) % n]; alt = .86 - .34 * py + .16 * (k[2] - .5) - .5 * f * f; q = (((l % n) + n) % n) * n + ((c % n) + n) % n; b = min(1, d / .1) * ss(.5, .43, abs(f)); break; } } H[s] = alt * mix(.75, 1, b) + .07 * f40[s]; id[s] = q; bd[s] = b; }
+    poe(7, H, 7, 12, (s, q) => { const k = t[id[s]], v = (.74 + .46 * k[0]) * (.86 + .26 * f40[s]) * mix(.72, 1, bd[s]) * (.62 + .5 * H[s]); tom(q, mix(.98, 1.05, k[1]), 1, mix(1.05, .94, k[1]), v); q[3] = .5 + .28 * f12[s] + .1 * k[2]; }); }
+  { // palha: feixes compridos em camadas
+    sem = 97; const a = ruido(110, 5), b = ruido(230, 9), c = ruido(22, 2), H = new Float32Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, y = j / N * 3 + (a[s] - .5) * .5 + (c[s] - .5) * .5, f = y - floor(y); H[s] = .3 * a[s] + .28 * b[s] + .22 * c[s] + .34 * (1 - f) * ss(0, .1, f); } poe(8, H, 7, 9, (s, q) => { const v = .5 + .5 * a[s] + .32 * b[s] + .3 * (H[s] - .5); tom(q, 1.06, .98, mix(.72, .92, c[s]), v); q[3] = .92; }); }
+  // pinceladas em ordem: a de cima cobre a de baixo
+  const pincel = (n, s0, f) => { sem = s0; const H = new Float32Array(NN), A = new Float32Array(NN), Bz = new Float32Array(NN); for (let i = 0; i < n; i++) f(i / n, (x, y, h, a, b) => { const s = ((floor(y) & Q) * N) + (floor(x) & Q); if (h > H[s] - .06) { H[s] = h; A[s] = a; Bz[s] = b; } }); return { H, A, B: Bz }; };
+  { // grama rasteira
+    const p = pincel(15000, 111, (k, pt) => { const x = R() * N, y = R() * N, a = R() * 6.283, l = 9 + R() * 17, c = R(), w = 1.1 + R() * 1.2, cx = (R() - .5) * .06, z = .12 + .72 * k * R(); for (let i = 0; i < l; i++) { const q = i / l, X = x + cos(a + i * cx) * i, Y = y + sin(a + i * cx) * i, g = w * (1 - q * .8); for (let o = -g; o <= g; o += .8) pt(X - sin(a) * o, Y + cos(a) * o, z + .22 * q - abs(o) * .03, q, c); } }); const H = p.H;
+    poe(9, H, 3.2, 8, (s, q) => { const v = .5 + .42 * p.A[s] + .5 * H[s] + .24 * (f6[s] - .5), c = p.B[s]; tom(q, mix(.82, 1.16, c * .7 + .3 * f3[s]), 1, mix(.92, .72, c), v); q[3] = .8 - .16 * p.A[s]; }); }
+  { // terra batida com seixos
+    sem = 131; const c = celulas(20, 20, .95), t = sorte(400, 53), H = new Float32Array(NN), P = new Float32Array(NN), so = ruido(200), gr = fbm(24); for (let s = 0; s < NN; s++) { const k = t[c.id[s]], r = (.1 + .26 * k[2]) * (.8 + .5 * f12[s]), p = k[0] > .74 ? ss(r, r * .45, c.d1[s]) : 0; P[s] = p; H[s] = .34 * f6[s] + .28 * gr[s] + .1 * so[s] + p * (.13 + .06 * k[1]); }
+    poe(10, H, 5, 7, (s, q) => { const k = t[c.id[s]], p = P[s], v = mix(.76 + .26 * f12[s] + .2 * gr[s], .9 + .34 * k[1], p * .8); tom(q, mix(1.02, 1, p), mix(.985, 1, p), mix(.92, 1.12, p), v); q[3] = mix(.95, .7, p); }); }
+  { // folhagem: folhinhas sobrepostas com nervura
+    const p = pincel(4200, 151, (k, pt) => { const x = R() * N, y = R() * N, a = R() * 6.283, l = 15 + R() * 15, w = l * .3, c = R(), z = .15 + .68 * k; for (let i = 0; i < l; i += .8) { const q = i / l, g = w * sin(PI * pow(q, .8)); for (let o = -g; o <= g; o += .8) pt(x + cos(a) * i - sin(a) * o, y + sin(a) * i + cos(a) * o, z + .13 * sin(PI * q) - .09 * abs(o) / (g + .1) - (abs(o) < .9 ? .05 : 0), abs(o) < .9 ? 1 : .4 * q, c); } }); const H = p.H;
+    poe(11, H, 5, 12, (s, q) => { const c = p.B[s], v = (.42 + .72 * H[s]) * (.86 + .3 * c) * (1 + .12 * p.A[s]); tom(q, mix(.86, 1.12, c), 1, mix(1, .78, c), v); q[3] = .62 + .1 * c; }); }
+  { // tecido
+    const H = new Float32Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, a = abs(sin(i / N * PI * 40)), b = abs(sin(j / N * PI * 40)), t = (floor(i / N * 40) + floor(j / N * 40)) % 2; H[s] = (t ? a * .6 + b * .25 : b * .6 + a * .25) + .2 * f12[s]; } poe(12, H, 1.7, 5, (s, q) => { tom(q, 1, 1, 1, .8 + .24 * H[s] + .1 * f12[s]); q[3] = .93; }); }
+  { // rocha: planos quebrados e fendas
+    sem = 171; const w = Object.assign(f6.map(v => v - .5), { k: 1.5 }), c = celulas(5, 5, .9, w), t = sorte(25, 77), H = new Float32Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const s = j * N + i, k = t[c.id[s]]; H[s] = .5 + .5 * (k[0] - .5) * ss(0, .16, c.e[s]) + .4 * (f12[s] - .5) + .22 * (f40[s] - .5) - .22 * (1 - ss(0, .05, c.e[s])); } poe(13, H, 6, 12, (s, q) => { const k = t[c.id[s]], v = .72 + .16 * k[1] + .3 * f12[s] + .22 * f40[s]; tom(q, mix(.97, 1.05, f3[s]), 1, mix(1.04, .94, f3[s]), v); q[3] = .78 + .14 * f40[s]; }); }
+  return { cor, rel };
+}
+// ================================================================ 2. luz e texturas dentro dos materiais
+let T, ren, arr = null, tex2 = false; const SOL = [.62, .62, .34].map(v => v / hypot(.62, .62, .34));
+const PR = { x: -52, z: -8, lado: 84, n: 512 }; // quadrado do mapa da praça
+const U = { gCor: { value: null }, gRel: { value: null }, gMapa: { value: null }, gChao: { value: null }, gFolha: { value: null }, gK: { value: null }, gLamp: { value: null }, gCeu: { value: null }, gHor: { value: null }, gSolC: { value: null }, gT: { value: 0 }, gRelK: { value: 1 } };
+const GL_COMUM = `uniform sampler2D gMapa;uniform vec4 gK;uniform vec3 gLamp,gCeu,gHor,gSolC;varying vec3 vGW;
+vec3 gLuzCeu(vec3 d){float s=max(dot(d,vec3(${SOL.map(v => v.toFixed(4))})),0.);return mix(gHor*.42,mix(gHor,gCeu,smoothstep(-.05,.65,d.y)),smoothstep(-.45,.05,d.y))+gSolC*(pow(s,6.)*.22);}
+vec4 gNoMapa(vec3 w){vec2 u=(w.xz-vec2(${(PR.x - PR.lado / 2).toFixed(1)},${(PR.z - PR.lado / 2).toFixed(1)}))/${PR.lado.toFixed(1)};vec2 b=smoothstep(0.,.06,u)*smoothstep(0.,.06,1.-u);vec4 m=texture2D(gMapa,u);m.rgb*=b.x*b.y;return m;}`;
+const GL_TEX = `uniform highp sampler2DArray gCor,gRel;uniform float gRelK;
+vec3 gRelevo(vec3 n,vec2 st,vec2 r,float k){vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);vec2 a=dFdx(st),b=dFdy(st);vec3 N=normalize(n),S=cross(q1,N)*a.x+cross(N,q0)*b.x,V=cross(q1,N)*a.y+cross(N,q0)*b.y;float d=max(dot(S,S),dot(V,V)),e=d>0.?inversesqrt(d):0.;r=(r*2.-1.)*k*gRelK;return normalize(S*e*r.x+V*e*r.y+N*sqrt(max(.05,1.-dot(r,r))));}`;
+/* o.tex: usa o atributo tx (u, v, camada); o.chao: código GLSL próprio do terreno; o.corpo: personagem (grão fino pelo próprio corpo) */
+function veste(s, o = {}) {
+  for (const k in U) s.uniforms[k] = U[k];
+  const tx = tex2 && o.tex, cp = tex2 && o.corpo;
+  let v = s.vertexShader, f = s.fragmentShader;
+  v = 'varying vec3 vGW;' + (tx ? 'attribute vec3 tx;varying vec3 vTx;' : '') + (cp ? 'varying vec3 vGP,vGN;' : '') + '\n' + v;
+  v = v.replace('#include <project_vertex>', '#include <project_vertex>\nvGW=cameraPosition+(mvPosition.xyz)*mat3(viewMatrix);' + (tx ? 'vTx=tx;' : '') + (cp ? 'vGP=position;vGN=normal;' : ''));
+  f = GL_COMUM + (tx ? 'varying vec3 vTx;' : '') + (cp ? 'varying vec3 vGP,vGN;' : '') + '\n' + f;
+  if (tex2 && (tx || cp || o.chao)) f = f.replace('#include <common>', '#include <common>\n' + 'float gCav=1.,gAsp=-1.;vec3 gR3=vec3(.5);\n').replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>').replace('void main() {', GL_TEX + '\nvoid main() {');
+  else f = f.replace('#include <common>', '#include <common>\nfloat gCav=1.,gAsp=-1.;');
+  if (tx) { f = f.replace('#include <color_fragment>', `#include <color_fragment>
+vec3 gT3=vec3(vTx.xy,floor(vTx.z+.5)-1.);vec4 gR4=vec4(.5,.5,.8,1.);if(gT3.z>-.5){vec4 c=texture(gCor,gT3);gR4=texture(gRel,gT3);diffuseColor.rgb*=c.rgb*2.;gCav=gR4.a;gAsp=gR4.b;}`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(gRelK>0.)normal=gRelevo(normal,vTx.xy,gR4.xy,1.);'); }
+  if (o.chao && tex2) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{vec2 r=(gR3.xy*2.-1.)*gRk*gRelK;normal=normalize(normal+(viewMatrix*vec4(r.x,0.,r.y,0.)).xyz);}');
+  if (cp) f = f.replace('#include <normal_fragment_maps>', o.corpo).replace('void main() {', 'void main() {\n');
+  f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(gAsp>=0.)roughnessFactor=gAsp;');
+  f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{ vec3 wn=normalize(normal)*mat3(viewMatrix),vd=normalize(cameraPosition-vGW);vec4 mp=gNoMapa(vGW);float al=max(0.,vGW.y-mp.a*8.);
+float oc=${o.chao || o.rente ? 'mp.r*.62+mp.g*.5' : 'max(0.,mp.r*1.5-al)*.42+max(0.,mp.g*2.4-al)*.17'};float ao=clamp(1.-oc*gK.x,.3,1.)*mix(1.,gCav,.85);
+float lm=(1.-exp(-mp.b*1.5))*${o.chao ? '1.' : 'exp(-max(0.,al-1.6)*.55)*(.55+.45*clamp(1.-wn.y*.5,0.,1.))'};
+reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*ao*mix(1.,.62,gK.y)+diffuseColor.rgb*RECIPROCAL_PI*(gLuzCeu(wn)*gK.y*1.95*ao+gLamp*lm*gK.z*mix(1.,gCav,.6));
+${o.chao ? 'reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse,dot(reflectedLight.indirectDiffuse,vec3(.3,.55,.15))*vec3(1.12,.8,1.75),.34*gK.y);' : ''}
+reflectedLight.directDiffuse*=mix(1.,ao,.32)*mix(1.,gCav,.35);
+float fr=pow(1.-clamp(dot(wn,vd),0.,1.),5.),li=1.-material.specularRoughness;reflectedLight.indirectSpecular+=gLuzCeu(reflect(-vd,wn))*(.035+fr*.5)*li*li*ao*gK.y*1.5;reflectedLight.directSpecular*=mix(1.,gCav,.7); }`);
+  s.vertexShader = v; s.fragmentShader = f; return s; }
+
+// personagens: grão fino pelo próprio corpo (trama no pano, poro no bicho), sem tocar em rosto, casca polida nem brilho; contorno quente do lado do sol e frio do outro
+function corpo(s, gente) {
+  if (gente) s.fragmentShader = 'uniform vec3 uPele;\n' + s.fragmentShader;
+  veste(s, { corpo: `#include <normal_fragment_maps>
+{ vec3 w=abs(normalize(vGN));vec2 q=w.x>w.y&&w.x>w.z?vGP.zy:w.y>w.z?vGP.xz:vGP.xy;float k=(1.-smoothstep(${gente ? '.06,.2' : '.12,.4'},vAux.y))*(1.-min(vAux.x*2.,1.));
+${gente ? 'vec3 cd=normalize(vColor+.001),cp=normalize(uPele+.001);k*=smoothstep(.06,.16,distance(cd,cp));vec3 gu=vec3(q*1.7,12.);' : 'float cs=smoothstep(.12,.35,vAux.y)*(1.-smoothstep(.6,.68,vAux.y))*(1.-min(vAux.x*2.,1.));vec3 gu=vec3(q*(cs>.5?1.25:1.5),1.);k=max(k*.8,cs);'}
+if(k>.02){vec4 r=texture(gRel,gu);normal=gRelevo(normal,gu.xy,r.xy,k*${gente ? '.8' : '.8'});gCav=mix(1.,r.a,k*.9);float gl=texture(gCor,gu).g*2.;diffuseColor.rgb*=mix(1.,gl,k*${gente ? '.55' : '.6'});} }` });
+  s.fragmentShader = s.fragmentShader.replace('uRim*rim*', 'mix(uRim*1.15,gSolC*.5,smoothstep(-.1,.7,dot(normal,(viewMatrix*vec4(${SOL.map(v => v.toFixed(3))},0.)).xyz)))*rim*gRimK*'.replace('${SOL.map(v => v.toFixed(3))}', SOL.map(v => v.toFixed(3)).join())).replace('float rim=', 'float gRimK=1.;float rim='); }
+
+// ar: a névoa esquenta para o lado do sol e assenta nas partes baixas. Vale para todos os materiais do three
+function ar(T_) { const C = T_.ShaderChunk, S = SOL.map((v, i) => i === 1 ? .12 : v), l = hypot(...S);
+  C.fog_pars_vertex = '#ifdef USE_FOG\nvarying float fogDepth;varying vec3 vNv;\n#endif'; C.fog_vertex = '#ifdef USE_FOG\nfogDepth=-mvPosition.z;vNv=mvPosition.xyz*mat3(viewMatrix);\n#endif';
+  C.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor;varying float fogDepth;varying vec3 vNv;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear;uniform float fogFar;\n#endif\n#endif';
+  C.fog_fragment = `#ifdef USE_FOG
+#ifdef FOG_EXP2
+float fogFactor=1.-exp(-fogDensity*fogDensity*fogDepth*fogDepth);
+#else
+float fogFactor=smoothstep(fogNear,fogFar,fogDepth);
+fogFactor=max(fogFactor,(1.-exp(-max(0.,fogDepth-fogNear*.35)*.011))*(1.-smoothstep(-6.,7.,vNv.y))*step(20.,fogNear)*.8);
+#endif
+float fogS=pow(max(dot(normalize(vNv),vec3(${S.map(v => (v / l).toFixed(4))})),0.),5.);
+gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*(1.+vec3(.42,.2,.02)*fogS),fogFactor);
+#endif`; }
+
+// contas que o iPhone sente: sombra com 4 leituras (eram 16), luz pontual só onde ela chega, sol só na face virada para ele
+function alivia(T_) { const C = T_.ShaderChunk, troca = (n, a, b) => { if (C[n].indexOf(a) < 0) return console.warn('grafico: trecho ausente em ' + n); C[n] = C[n].replace(a, b); };
+  const k = C.shadowmap_pars_fragment, i = k.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )'), j = k.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', i); if (i > 0 && j > i) C.shadowmap_pars_fragment = k.slice(0, i) + `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+vec2 tx1=1./shadowMapSize,f=fract(shadowCoord.xy*shadowMapSize+.5),uv=shadowCoord.xy-f*tx1;f=f*f*(3.-2.*f);
+shadow=mix(mix(texture2DCompare(shadowMap,uv,shadowCoord.z),texture2DCompare(shadowMap,uv+vec2(tx1.x,0.),shadowCoord.z),f.x),mix(texture2DCompare(shadowMap,uv+vec2(0.,tx1.y),shadowCoord.z),texture2DCompare(shadowMap,uv+tx1,shadowCoord.z),f.x),f.y);
+` + k.slice(j);
+  const L = C.lights_fragment_begin, p = L.indexOf('getPointDirectLightIrradiance'), pf = L.indexOf('RE_Direct( directLight, geometry, material, reflectedLight );', p), d = L.indexOf('getDirectionalDirectLightIrradiance'), dm = L.indexOf(';', d) + 1, df = L.indexOf('RE_Direct( directLight, geometry, material, reflectedLight );', d), R_ = 'RE_Direct( directLight, geometry, material, reflectedLight );';
+  if (p > 0 && d > pf && df > dm) C.lights_fragment_begin = L.slice(0, p) + 'if(pointLight.color.r+pointLight.color.g>.001&&distance(pointLight.position,geometry.position)<pointLight.distance){' + L.slice(p, pf) + R_ + '}' + L.slice(pf + R_.length, dm) + 'if(dot(geometry.normal,directLight.direction)>0.){' + L.slice(dm, df) + R_ + '}' + L.slice(df + R_.length); }
+
+// folhagem: a luz é calculada por vértice (cada tufo tem uma normal só) e o pixel só recorta a folha e lê a sombra
+function folhagem(s) { for (const k in U) s.uniforms[k] = U[k];
+  s.vertexShader = GL_COMUM.replace('varying vec3 vGW;', '') + '\n' + s.vertexShader.replace('#include <lights_lambert_vertex>', `#include <lights_lambert_vertex>
+{ vec3 wn=normalize(transformedNormal)*mat3(viewMatrix);vec3 gw=cameraPosition+mvPosition.xyz*mat3(viewMatrix);vec4 mp=gNoMapa(gw);float al=max(0.,gw.y-mp.a*8.);float ao=clamp(1.-(max(0.,mp.r*1.5-al)*.42+max(0.,mp.g*2.4-al)*.17)*gK.x,.3,1.);
+float lm=(1.-exp(-mp.b*1.5))*exp(-max(0.,al-1.6)*.55)*(.55+.45*clamp(1.-wn.y*.5,0.,1.));vIndirectFront=vIndirectFront*ao*mix(1.,.62,gK.y)+gLuzCeu(wn)*gK.y*1.95*ao+gLamp*lm*gK.z;
+#if NUM_DIR_LIGHTS > 0
+float tr=pow(max(0.,dot(normalize(mvPosition.xyz),directionalLights[0].direction)),3.);vLightFront=vLightFront*mix(1.,ao,.32)+directionalLights[0].color*tr*.32;
+#endif
+#ifdef DOUBLE_SIDED
+vLightBack=vLightFront;vIndirectBack=vIndirectFront;
+#endif
+}`); return s; }
+
+function criar(T_, r) { // chamado antes de qualquer material nascer
+  alivia(T_);
+  T = T_; ren = r; tex2 = !!(r.capabilities.isWebGL2 && T.DataTexture2DArray && r.getContext().getParameter(0x88FF) >= CAMADAS); if (/semtex/.test(location.search)) tex2 = false;
+  ar(T); const v3 = (a, b, c) => new T.Color(a, b, c); U.gK.value = new T.Vector4(1, 1, 1, 0); U.gLamp.value = v3(1.7, .8, .27); U.gCeu.value = v3(.3, .26, .62); U.gHor.value = v3(.95, .5, .42); U.gSolC.value = v3(2.4, 1.5, .8);
+  const vazio = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, T.RGBAFormat); vazio.needsUpdate = true; U.gMapa.value = U.gChao.value = vazio;
+  if (tex2) { const d = desenha(), an = min(4, r.capabilities.getMaxAnisotropy()); for (const [k, a] of [['gCor', d.cor], ['gRel', d.rel]]) { const t = new T.DataTexture2DArray(a, N, N, CAMADAS); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = k === 'gCor' ? an : min(2, an); t.needsUpdate = true; U[k].value = arr = t; } }
+}
+
+// ================================================================ 3. mapa da praça: visto do alto
+// r: algo encostado (perto), g: algo alto por perto, b: luz dos lampiões, a: altura do terreno / 8
+let mapaT = null, altR = null;
+function mapa(cena, terra, luzes, postes) {
+  const n = PR.n, L = PR.lado, h = L / 2; if (!altR) altR = new T.WebGLRenderTarget(n, n, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+  const c = new T.OrthographicCamera(-h, h, h, -h, 1, 80), mt = new T.ShaderMaterial({ side: T.DoubleSide, vertexShader: 'varying float y;void main(){vec4 w=modelMatrix*vec4(position,1.);y=w.y;gl_Position=projectionMatrix*viewMatrix*w;}', fragmentShader: 'varying float y;void main(){float a=clamp((y+4.)/20.,0.,.999)*255.;gl_FragColor=vec4(floor(a)/255.,fract(a),0.,1.);}' });
+  c.position.set(PR.x, 40, PR.z); c.up.set(0, 0, -1); c.lookAt(PR.x, 0, PR.z); c.updateMatrixWorld(); const cor = ren.getClearColor(new T.Color()).clone(), al = ren.getClearAlpha(), sm = ren.shadowMap.autoUpdate, s = new T.Scene(), dados = new Uint8Array(n * n * 4), pais = cena.map(o => [o, o.parent]); ren.shadowMap.autoUpdate = false;
+  const malhas = []; for (const o of cena) o.traverse(m => { if (m.isMesh && !m.isInstancedMesh && !m.isSkinnedMesh && m.material && !m.material.isShaderMaterial && m.userData.fora !== 1) malhas.push(m); }); // desenha cópias soltas: não mexe na cena
+  for (const m of malhas) { m.updateWorldMatrix(true, false); const k = new T.Mesh(m.geometry, mt); k.matrixAutoUpdate = false; k.matrix.copy(m.matrixWorld); k.frustumCulled = false; s.add(k); }
+  ren.setClearColor(0, 0); const alvo = ren.getRenderTarget(); ren.setRenderTarget(altR); ren.clear(); ren.render(s, c); ren.readRenderTargetPixels(altR, 0, 0, n, n, dados); ren.setRenderTarget(alvo); ren.setClearColor(cor, al); ren.shadowMap.autoUpdate = sm; mt.dispose();
+  const H = new Float32Array(n * n), G = new Float32Array(n * n), B = new Float32Array(n * n), A = new Float32Array(n * n), X = i => PR.x - h + (i + .5) / n * L;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = (n - 1 - j) * n + i, s4 = k * 4, x = X(i), z = X(j) - PR.x + PR.z, t = A[j * n + i] = terra(x, z), y = dados[s4 + 3] ? (dados[s4] + dados[s4 + 1] / 255) / 255 * 20 - 4 : t; H[j * n + i] = lim((y - t - .06) * 1.6, 0, 1.6); G[j * n + i] = lim(y - t - .3, 0, 3) / 2.4; }
+  const pinta = (D, x, z, r, f) => { const a = (x - PR.x + h) / L * n, b = (z - PR.z + h) / L * n, q = r / L * n; for (let j = max(0, floor(b - q)); j < min(n, b + q); j++) for (let i = max(0, floor(a - q)); i < min(n, a + q); i++) { const d = hypot(i + .5 - a, j + .5 - b) / q; if (d < 1) D[j * n + i] = f(D[j * n + i], d); } };
+  for (const [x, z, r] of postes) pinta(H, x, z, r, (v, d) => max(v, 1.2)); for (const [x, z, r, k] of luzes) pinta(B, x, z, r, (v, d) => { const q = 1 - d; return v + k * q * q * (1.2 - .2 * q); });
+  const bl = (D, r) => { const t = new Float32Array(n * n), o = new Float32Array(n * n), w = 1 / (2 * r + 1), I = i => i < 0 ? 0 : i >= n ? n - 1 : i; for (let j = 0; j < n; j++) { let s = 0; for (let i = -r; i <= r; i++) s += D[j * n + I(i)]; for (let i = 0; i < n; i++) { t[j * n + i] = s * w; s += D[j * n + I(i + r + 1)] - D[j * n + I(i - r)]; } } for (let i = 0; i < n; i++) { let s = 0; for (let j = -r; j <= r; j++) s += t[I(j) * n + i]; for (let j = 0; j < n; j++) { o[j * n + i] = s * w; s += t[I(j + r + 1) * n + i] - t[I(j - r) * n + i]; } } return o; };
+  const P = bl(bl(H, 1), 2), F = bl(bl(G, 6), 7), o = new Uint8Array(n * n * 4); sem = 9; for (let i = 0; i < n * n; i++) { o[i * 4] = lim(P[i] / 1.6 + (R() - .5) / 255) * 255; o[i * 4 + 1] = lim(F[i] + (R() - .5) / 255) * 255; o[i * 4 + 2] = lim(B[i]) * 255; o[i * 4 + 3] = lim(A[i] / 8) * 255; }
+  if (!mapaT) { mapaT = new T.DataTexture(o, n, n, T.RGBAFormat); mapaT.minFilter = mapaT.magFilter = T.LinearFilter; U.gMapa.value = mapaT; } else mapaT.image.data = o; mapaT.needsUpdate = true; }
+
+// ================================================================ 4. imagem final
+let alvo = null, b1, b2, b3, quad, cq, mD, mB, mF, larg = 0, alt = 0, ms = -1;
+const VS = 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';
+function prepara(w, h, m) {
+  if (!quad) { cq = new T.Camera(); quad = new T.Mesh(new T.PlaneGeometry(2, 2)); quad.frustumCulled = false; const S = (f, u) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader: 'varying vec2 u;uniform sampler2D a;uniform vec2 p;' + f, uniforms: Object.assign({ a: { value: null }, p: { value: new T.Vector2() } }, u), depthTest: false, depthWrite: false, toneMapped: false });
+    mD = S('void main(){vec3 c=vec3(0.);for(int i=0;i<4;i++){vec2 o=vec2(i<2?-1.:1.,(i==0||i==2)?-1.:1.);vec3 q=texture2D(a,u+o*p).rgb;float l=dot(q,vec3(.3,.55,.15)),m=max(q.r,max(q.g,q.b));c+=q*smoothstep(.8,1.05,mix(l,m,.3));}gl_FragColor=vec4(c*.25,1.);}');
+    mB = S('void main(){vec3 c=texture2D(a,u).rgb*.227;c+=(texture2D(a,u+p*1.3846).rgb+texture2D(a,u-p*1.3846).rgb)*.316;c+=(texture2D(a,u+p*3.2308).rgb+texture2D(a,u-p*3.2308).rgb)*.0702;gl_FragColor=vec4(c,1.);}');
+    mF = S(`uniform sampler2D b1,b2;uniform float k,asp,t;void main(){vec3 c=texture2D(a,u).rgb;c+=(texture2D(b1,u).rgb*.42+texture2D(b2,u).rgb*.62)*k*(1.-c*.55);
+float l=dot(c,vec3(.299,.587,.114));vec3 g=mix(c*vec3(.93,.95,1.1)+vec3(.012,.004,.03),c*vec3(1.045,1.0,.93),smoothstep(.12,.72,l));g=mix(vec3(dot(g,vec3(.299,.587,.114))),g,1.08);g=mix(g,g*g*(3.-2.*g),.12);
+vec2 q=(u-.5)*vec2(min(1.,asp*1.25),min(1.,1.25/asp));g*=1.-smoothstep(.18,.62,dot(q,q)*1.6)*.32;g+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;gl_FragColor=vec4(g,1.);}`, { b1: { value: null }, b2: { value: null }, k: { value: .55 }, asp: { value: 1 }, t: { value: 0 } }); }
+  if (w === larg && h === alt && m === ms) return; larg = w; alt = h; ms = m; for (const x of [alvo, b1, b2, b3]) if (x) x.dispose();
+  const o = { encoding: T.sRGBEncoding, stencilBuffer: true, generateMipmaps: false }; alvo = m && T.WebGLMultisampleRenderTarget && ren.capabilities.isWebGL2 ? new T.WebGLMultisampleRenderTarget(w, h, o) : new T.WebGLRenderTarget(w, h, o); alvo.samples = m; if (!alvo.isWebGLMultisampleRenderTarget) alvo.stencilBuffer = true;
+  const q = d => new T.WebGLRenderTarget(max(1, w / d | 0), max(1, h / d | 0), { depthBuffer: false }); b1 = q(4); b2 = q(4); b3 = q(8); }
+function passe(m, a, d, px, py) { m.uniforms.a.value = a.texture; m.uniforms.p.value.set(px, py); quad.material = m; ren.setRenderTarget(d); ren.render(quad, cq); }
+let tamV = null; function solta() { // avisa a GPU que as amostras e a profundidade não serão mais lidas
+  const g = ren.getContext(), p = ren.properties && ren.properties.get(alvo), f = p && p.__webglMultisampledFramebuffer; if (!f || !g.invalidateFramebuffer) return; g.bindFramebuffer(g.READ_FRAMEBUFFER, f); g.invalidateFramebuffer(g.READ_FRAMEBUFFER, [g.COLOR_ATTACHMENT0, g.DEPTH_STENCIL_ATTACHMENT]); g.bindFramebuffer(g.READ_FRAMEBUFFER, null); }
+function desenhar(cena, cam) { // troca o ren.render do jogo
+  if (!tamV) tamV = new T.Vector2();
+  if (!ren.capabilities.isWebGL2) { ren.setRenderTarget(null); ren.render(cena, cam); return 0; }
+  const v = ren.getDrawingBufferSize(tamV), es = est.esc; prepara(max(2, round(v.x * es)), max(2, round(v.y * es)), 4 /* sempre 4: mudar o número de amostras obriga o iPhone a refazer todos os programas, e o jogo congela */); ren.setRenderTarget(alvo);
+  if (alvo.isWebGLMultisampleRenderTarget && alvo.depthBuffer) { alvo.depthBuffer = alvo.stencilBuffer = false; } /* o quadro já nasceu com profundidade; assim ela não é copiada à toa no fim */ ren.render(cena, cam); solta(); const tri = ren.info.render.triangles, ac = ren.shadowMap.autoUpdate, nu = ren.shadowMap.needsUpdate; ren.shadowMap.autoUpdate = false; ren.shadowMap.needsUpdate = false;
+  const br = est.nivel > 1 && est.brilho; mF.uniforms.k.value = br ? .55 : 0; if (br) { passe(mD, alvo, b1, 1 / alvo.width, 1 / alvo.height); passe(mB, b1, b2, 1 / b1.width, 0); passe(mB, b2, b1, 0, 1 / b1.height); // brilho curto
+  if (!b3.irmao) b3.irmao = b3.clone(); passe(mB, b1, b3, 1.6 / b1.width, 0); passe(mB, b3, b3.irmao, 0, 1.6 / b3.height); passe(mB, b3.irmao, b3, 2.4 / b3.width, 0); } // brilho largo
+  mF.uniforms.b1.value = b1.texture; mF.uniforms.b2.value = b3.texture; mF.uniforms.asp.value = v.x / v.y; passe(mF, alvo, null, 0, 0); ren.shadowMap.autoUpdate = ac; ren.shadowMap.needsUpdate = nu; return tri; }
+
+// sombra de contato de quem anda: discos macios, uma chamada só
+let mch = null; function manchas(cena, L) {
+  if (!mch) { const g = new T.PlaneGeometry(2, 2).rotateX(-PI / 2); mch = new T.InstancedMesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float a=smoothstep(1.,.05,length(u)*2.);gl_FragColor=vec4(.09,.03,.17,a*a*.62);}' }), 16); mch.frustumCulled = false; mch.renderOrder = 1; cena.add(mch); }
+  if (mch.parent !== cena) cena.add(mch); const m = new T.Matrix4(); mch.count = min(16, L.length); mch.visible = mch.count > 0; for (let i = 0; i < mch.count; i++) { const [x, y, z, r] = L[i]; m.makeScale(r, 1, r).setPosition(x, y + .035, z); mch.setMatrixAt(i, m); } mch.instanceMatrix.needsUpdate = true; }
+
+// ================================================================ 5. qualidade
+const est = { nivel: 3, auto: true, esc: 1, brilho: true, // esc: fração da resolução em que a cena é desenhada; o acabamento devolve o tamanho cheio
+  NOMES: ['Automática', 'Leve', 'Média', 'Alta'] };
+return { MAT, METROS, desenha, criar, veste, folhagem, corpo, manchas, mapa, desenhar, U, PR, est, get rico() { return tex2; }, get texturas() { return tex2 ? N * N * 4 * CAMADAS * 2 * 4 / 3 : 0; } };
+})();

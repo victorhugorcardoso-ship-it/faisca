@@ -243,6 +243,7 @@ function material(T) {
     s.fragmentShader = 'varying vec2 vAux;uniform float uPulso,uFlash;uniform vec3 uRim;\n' + s.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.2,vAux.y);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=diffuseColor.rgb*(vAux.x*uPulso+.05)+uRim*rim*(diffuseColor.rgb+.12)*(1.-min(vAux.x,1.))+vec3(1.,.82,.66)*uFlash;diffuseColor.rgb*=1.-.7*min(vAux.x,1.);');
+    if (window.GRAFICO) GRAFICO.corpo(s, false);
   };
   return m;
 }

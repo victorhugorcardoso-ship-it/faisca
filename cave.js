@@ -96,6 +96,18 @@ function brilhoEm(x, y, z, n) { // soma das luzes virtuais num ponto
   return [r, g, b];
 }
 
+// de onde vem a luz em cada ponto: é o que faz o relevo da pedra aparecer sem nenhuma luz de verdade
+const GR = window.GRAFICO, rico = !!(GR && GR.rico), UT = rico ? { gCor: GR.U.gCor, gRel: GR.U.gRel, gRelK: GR.U.gRelK } : {};
+function rumoEm(x, y, z, n) { let a = n[0] * .02, b = n[1] * .02 + .01, c = n[2] * .02; for (const L of luzes) { const X = L[0] - x, Y = L[1] - y, Z = L[2] - z, d2 = X * X + Y * Y + Z * Z, r = L[6]; if (d2 > r * r * 9) continue; const d = sqrt(d2) || 1, q = 1 - d / (r * 3), f = q * q / (1 + d2 / (r * r) * 2.2) * (L[3] + L[4] + L[5]) / d; a += X * f; b += Y * f; c += Z * f; } const l = hypot(a, b, c) || 1; return [a / l, b / l, c / l]; }
+// pedra projetada pelos dois lados que mais aparecem (em vez de três): cor, relevo e fenda. st: tamanho; cam: camada
+const GLPEDRA = rico ? `uniform highp sampler2DArray gCor,gRel;uniform float gRelK;
+void pedra3(vec3 p,vec3 n,float st,float cam,out vec3 cor,out vec3 nr,out float cv,out float asp){vec3 a=abs(n);a=max(a-.18,0.);float m=min(a.x,min(a.y,a.z));vec3 w=a-m;w/=w.x+w.y+w.z+1e-4;vec3 q=p*st,dx=dFdx(q),dy=dFdy(q);float lo=.25*log2(max(dot(dx,dx)*dot(dy,dy),1e-20))+8.8;cor=vec3(0.);vec3 b=vec3(0.);cv=0.;asp=0.;vec4 r;
+if(w.x>.01){cor+=textureLod(gCor,vec3(q.zy,cam),lo).rgb*w.x;r=textureLod(gRel,vec3(q.zy,cam),lo);b+=vec3(0.,r.y-.5,r.x-.5)*w.x;cv+=r.a*w.x;asp+=r.b*w.x;}
+if(w.y>.01){cor+=textureLod(gCor,vec3(q.xz,cam),lo).rgb*w.y;r=textureLod(gRel,vec3(q.xz,cam),lo);b+=vec3(r.x-.5,0.,r.y-.5)*w.y;cv+=r.a*w.y;asp+=r.b*w.y;}
+if(w.z>.01){cor+=textureLod(gCor,vec3(q.xy,cam),lo).rgb*w.z;r=textureLod(gRel,vec3(q.xy,cam),lo);b+=vec3(r.x-.5,r.y-.5,0.)*w.z;cv+=r.a*w.z;asp+=r.b*w.z;}
+cor*=2.;nr=normalize(n+b*2.2*gRelK);}
+` : '';
+
 // ================================================================ paredes: superfície do campo da caverna
 const GLNEVOA = `vec3 nevoa(vec3 c,float d){return mix(c,vec3(${new T.Color(NEVOA).toArray().map(v => v.toFixed(4))}),smoothstep(${PERTO}.,${LONGE}.,d));}void perto(float d,float a,float b){if(d<b){vec2 q=floor(mod(gl_FragCoord.xy,4.));float k=mod(q.x*7.+q.y*5.+q.x*q.y*3.,16.)/16.;if(smoothstep(a,b,d)<=k+.03)discard;}}`, FIM = '\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n';
 {
@@ -106,29 +118,37 @@ const GLNEVOA = `vec3 nevoa(vec3 c,float d){return mix(c,vec3(${new T.Color(NEVO
   const t3 = (a, b, c) => { const A = P[a], B = P[b], D = P[c]; if (max(A[1], B[1], D[1]) < ground(A[0], A[2]) - 1.2) return; const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [D[0] - A[0], D[1] - A[1], D[2] - A[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; tri.push([a, b, c, n]); for (const q of [a, b, c]) for (let i = 0; i < 3; i++) N[q][i] += n[i]; };
   const face = (a, b, c, d, v) => { if (min(a, b, c, d) < 0) return; if (v) { t3(a, b, c); t3(a, c, d); } else { t3(a, c, b); t3(a, d, c); } }; // normal para dentro do vão
   for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { const s = i + j * sy + k * sz, q = F[s] >= 0; if (q !== F[s + 1] >= 0) face(id[s], id[s - sy], id[s - sy - sz], id[s - sz], q); if (q !== F[s + sy] >= 0) face(id[s], id[s - sz], id[s - sz - 1], id[s - 1], q); if (q !== F[s + sz] >= 0) face(id[s], id[s - 1], id[s - 1 - sy], id[s - sy], q); }
-  const p = [], c = [], un = v => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, NN = N.map(un);
+  const p = [], c = [], nn = [], rr = [], un = v => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, NN = N.map(un);
   const r1 = lin('#5a4a9c'), r2 = lin('#2f3f86'), r3 = lin('#7d5cae');
-  for (const [a, b, d, n] of tri) { const f = un(n); for (const q of [a, b, d]) { const [x, y, z] = P[q], m = un([NN[q][0] + f[0] * .8, NN[q][1] + f[1] * .8, NN[q][2] + f[2] * .8]), L = brilhoEm(x, y, z, m), k = ru(x * .3, y * .9, z * .3), pe = mix(.45, 1, ss(-.3, 2.5, y - ground(x, z))); p.push(x, y, z); for (let i = 0; i < 3; i++) c.push(mix(mix(r2[i], r1[i], ss(.3, .6, k)), r3[i], ss(.62, .85, k)) * L[i] * pe * 2.1 + L[i] * .02); } }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('cor', new T.Float32BufferAttribute(c, 3));
-  const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms: { t: tm }, vertexShader: 'attribute vec3 cor;varying vec3 vC,vP;varying float vD;void main(){vC=cor;vP=position;vec4 q=modelViewMatrix*vec4(position,1.);vD=-q.z;gl_Position=projectionMatrix*q;}',
+  for (const [a, b, d, n] of tri) { const f = un(n); for (const q of [a, b, d]) { const [x, y, z] = P[q], m = un([NN[q][0] + f[0] * .8, NN[q][1] + f[1] * .8, NN[q][2] + f[2] * .8]), L = brilhoEm(x, y, z, m), k = ru(x * .3, y * .9, z * .3), pe = mix(.45, 1, ss(-.3, 2.5, y - ground(x, z))); p.push(x, y, z); if (rico) { nn.push(...un([NN[q][0] + f[0] * .35, NN[q][1] + f[1] * .35, NN[q][2] + f[2] * .35])); rr.push(...rumoEm(x, y, z, m)); } for (let i = 0; i < 3; i++) c.push(mix(mix(r2[i], r1[i], ss(.3, .6, k)), r3[i], ss(.62, .85, k)) * L[i] * pe * 2.1 + L[i] * .02); } }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('cor', new T.Float32BufferAttribute(c, 3)); if (rico) { g.setAttribute('nn', new T.Float32BufferAttribute(nn, 3)); g.setAttribute('rumo', new T.Float32BufferAttribute(rr, 3)); }
+  const m = new T.Mesh(g, rico ? paredeRica() : new T.ShaderMaterial({ uniforms: { t: tm }, vertexShader: 'attribute vec3 cor;varying vec3 vC,vP;varying float vD;void main(){vC=cor;vP=position;vec4 q=modelViewMatrix*vec4(position,1.);vD=-q.z;gl_Position=projectionMatrix*q;}',
     fragmentShader: `varying vec3 vC,vP;varying float vD;uniform float t;${GLNEVOA}
     void main(){perto(vD,4.,9.);vec3 p=vP;float a=sin(p.y*2.6+sin(p.x*.7+p.z*.5)*1.6+sin(p.x*2.3)*.4);vec3 c=vC*(.86+.2*a);
     float q=sin(p.x*.55+sin(p.y*.8+p.z*.35)*1.5)+sin(p.z*.6+sin(p.y*.6-p.x*.3)*1.4);float v=1.-smoothstep(.0,.05,abs(q));float w=pow(.5+.5*sin(p.y*.7+p.x*.25+p.z*.3-t*1.1),4.);
     c+=vec3(.05,.5,.62)*v*(.1+.9*w)*smoothstep(1.,3.,p.y)*.55;gl_FragColor=vec4(c,1.);${FIM}gl_FragColor.rgb=nevoa(gl_FragColor.rgb,vD);}` }));
+  function paredeRica() { return new T.ShaderMaterial({ uniforms: Object.assign({ t: tm }, UT), vertexShader: 'attribute vec3 cor,nn,rumo;varying vec3 vC,vP,vN,vR;varying float vD;void main(){vC=cor;vP=position;vN=nn;vR=rumo;vec4 q=modelViewMatrix*vec4(position,1.);vD=-q.z;gl_Position=projectionMatrix*q;}',
+    fragmentShader: `varying vec3 vC,vP,vN,vR;varying float vD;uniform float t;${GLNEVOA}${GLPEDRA}
+    void main(){perto(vD,4.,9.);vec3 p=vP,n=normalize(vN),r=normalize(vR),tc,nr;float cv,as;pedra3(p,n,.2,13.,tc,nr,cv,as);
+    float a=sin(p.y*2.2+sin(p.x*.7+p.z*.5)*1.6);float l0=.35+.65*max(dot(n,r),0.),l1=.35+.65*max(dot(nr,r),0.);vec3 c=vC*tc*mix(.45,1.12,cv)*(.92+.1*a)*clamp(l1/l0,.35,2.1);
+    vec3 v=normalize(cameraPosition-p);float br=pow(max(dot(reflect(-r,nr),v),0.),18.);c+=vC*br*(1.-as)*2.4;
+    float mu=smoothstep(.35,.8,nr.y)*smoothstep(.35,.65,tc.g*.5);c=mix(c,vC*vec3(.35,1.35,.95)*tc.g,mu*.4);
+    float q=sin(p.x*.55+sin(p.y*.8+p.z*.35)*1.5+(tc.r-1.)*.35)+sin(p.z*.6+sin(p.y*.6-p.x*.3)*1.4);float dv=abs(q);float w=pow(.5+.5*sin(p.y*.7+p.x*.25+p.z*.3-t*1.1),4.);float al=smoothstep(1.,3.,p.y);
+    c+=(vec3(.12,.75,.85)*(1.-smoothstep(.0,.028,dv))*(.18+.9*w)+vec3(.02,.2,.3)*(1.-smoothstep(.0,.22,dv))*(.12+.5*w))*al*.6;gl_FragColor=vec4(c,1.);${FIM}gl_FragColor.rgb=nevoa(gl_FragColor.rgb,vD);}` }); }
   m.name = 'paredes'; m.frustumCulled = false; grupo.add(m);
 }
 
 // ================================================================ chão (recebe sombra das criaturas)
 {
-  const e = .58, x0 = -36, z0 = -35, nx = 105, nz = 136, id = new Int32Array(nx * nz).fill(-1), p = [], c = [], l = [], ix = [], areia = lin('#b98a5c'), rocha = lin('#38357f'), rocha2 = lin('#5a3f92'), musgo = lin('#1c7a70'), fundo = lin('#155a8c');
+  const e = .58, x0 = -36, z0 = -35, nx = 105, nz = 136, id = new Int32Array(nx * nz).fill(-1), p = [], c = [], l = [], ix = [], rm = [], tp = [], areia = lin('#b98a5c'), rocha = lin('#38357f'), rocha2 = lin('#5a3f92'), musgo = lin('#1c7a70'), fundo = lin('#155a8c');
   const S = new Float32Array(nx * nz); for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) S[i + k * nx] = sala(x0 + i * e, z0 + k * e);
   const vtx = (i, k) => { const s = i + k * nx; if (id[s] >= 0) return id[s]; let x = x0 + i * e, z = z0 + k * e, d = noFuro(x, z); if (abs(d - FURO.r) < e * .75) { x = FURO.x + (x - FURO.x) / d * FURO.r; z = FURO.z + (z - FURO.z) / d * FURO.r; }
     const y = ground(x, z), q = .4, n = [ground(x - q, z) - ground(x + q, z), 2 * q, ground(x, z - q) - ground(x, z + q)], h = hypot(...n); n.forEach((v, a) => n[a] = v / h);
     const tr = 1 - ss(1.0, 1.9, min(poli(x, z, TRILHA), poli(x, z, PALCO)) + .25 * sin(x * 2.1 + z)), L = brilhoEm(x, y, z, n), k1 = ru(x * .35, 0, z * .35), k2 = ru(x * .5 + 20, 3, z * .5), la = lago(x, z), ao = mix(.5, 1, ss(0, -2.2, S[s]));
     const cr = [0, 1, 2].map(a => mix(mix(mix(mix(rocha[a], rocha2[a], ss(.35, .7, k1)), musgo[a], ss(.55, .75, k2) * .8), areia[a], max(tr * .92, ss(1.6, .3, la) * .55)), fundo[a], ss(.1, -1.2, la)) * (.9 + R() * .16));
-    p.push(x, y, z); c.push(...cr); l.push(...L.map(v => v * ao)); return id[s] = p.length / 3 - 1; };
+    if (rico) { rm.push(...rumoEm(x, y + .3, z, n)); tp.push(tr, ss(.55, .75, k2), ss(1.4, .1, la)); } p.push(x, y, z); c.push(...cr); l.push(...L.map(v => v * ao)); return id[s] = p.length / 3 - 1; };
   for (let k = 0; k < nz - 1; k++) for (let i = 0; i < nx - 1; i++) { const s = i + k * nx; if (min(S[s], S[s + 1], S[s + nx], S[s + nx + 1]) > 1.1) continue; const d = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => noFuro(x0 + (i + a) * e, z0 + (k + b) * e)); if (max(...d) < FURO.r + e * .76) continue; const a = vtx(i, k), b = vtx(i + 1, k), q = vtx(i, k + 1), w = vtx(i + 1, k + 1); ix.push(a, q, b, b, q, w); }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('luz', new T.Float32BufferAttribute(l, 3)); g.setIndex(ix); g.computeVertexNormals();
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('luz', new T.Float32BufferAttribute(l, 3)); if (rico) { g.setAttribute('rumo', new T.Float32BufferAttribute(rm, 3)); g.setAttribute('tp', new T.Float32BufferAttribute(tp, 3)); } g.setIndex(ix); g.computeVertexNormals();
   const m = new T.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = s => { s.uniforms.t = tm; s.vertexShader = 'attribute vec3 luz;varying vec3 vL,vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=luz;vP=position;');
     s.fragmentShader = 'varying vec3 vL,vP;uniform float t;float hd(vec2 v){return fract(sin(dot(v,vec2(12.9,78.2)))*43758.5);}float rd(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(hd(i),hd(i+vec2(1,0)),f.x),mix(hd(i+vec2(0,1)),hd(i+vec2(1,1)),f.x),f.y);}\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -136,6 +156,17 @@ const GLNEVOA = `vec3 nevoa(vec3 c,float d){return mix(c,vec3(${new T.Color(NEVO
     totalEmissiveRadiance+=diffuseColor.rgb*vL*1.35;
     {float d=distance(vP.xz,vec2(1.,-22.));float o=smoothstep(.86,1.,sin(d*2.6-t*1.4))*smoothstep(13.,3.,d)*smoothstep(1.2,2.6,d);totalEmissiveRadiance+=vec3(.05,.55,.62)*o*.55;
     float s=smoothstep(.15,-.5,vP.y);vec2 q=vP.xz*1.3;float k=sin(q.x+sin(q.y*1.3+t)*1.1)+sin(q.y*1.2+sin(q.x*1.1-t*.8)*1.2);totalEmissiveRadiance+=vec3(.08,.6,.7)*smoothstep(1.1,1.9,k)*s*.5;}`); };
+  if (rico) { const antes = m.onBeforeCompile; m.onBeforeCompile = s => { antes(s); Object.assign(s.uniforms, UT); s.vertexShader = 'attribute vec3 rumo,tp;varying vec3 vR,vTp,vNg;\n' + s.vertexShader.replace('vL=luz;', 'vL=luz;vR=rumo;vTp=tp;vNg=normal;');
+    const f = s.fragmentShader, i = f.indexOf('{vec2 q=vP.xz;float a=rd(q*1.7)'), j = f.indexOf('totalEmissiveRadiance+=diffuseColor.rgb*vL*1.35;');
+    s.fragmentShader = 'varying vec3 vR,vTp,vNg;uniform highp sampler2DArray gCor,gRel;uniform float gRelK;\n' + f.slice(0, i) + `{ vec2 q=vP.xz,q2=vec2(q.x*.8-q.y*.6,q.x*.6+q.y*.8),dx=dFdx(q),dy=dFdy(q);float lo=.25*log2(max(dot(dx,dx)*dot(dy,dy),1e-20))+9.-.3;vec3 n=normalize(vNg),r=normalize(vR);
+      float mz=rd(q*1.3)-.5;vec4 a=vec4(.5),b=a,ra=vec4(.5,.5,.8,1.),rb=ra;float w=clamp((vTp.x-.5)*2.4+.5+mz*.9,0.,1.);
+      if(w<.98){a=textureLod(gCor,vec3(q2*.24,13.),lo-2.06);ra=textureLod(gRel,vec3(q2*.24,13.),lo-2.06);}if(w>.02){b=textureLod(gCor,vec3(q*.3,10.),lo-1.74);rb=textureLod(gRel,vec3(q*.3,10.),lo-1.74);}
+      w=clamp((w-.5)*1.8+.5+(b.a-a.a)*.7,0.,1.);float mu=clamp(vTp.y*1.4-.25+(.55-a.a)*1.3+mz,0.,1.)*(1.-w);
+      vec3 tc=mix(a.rgb*2.,b.rgb*2.,w);vec2 rel=mix(vec2(ra.x*.8+ra.y*.6-.7,ra.y*.8-ra.x*.6-.1),rb.xy-.5,w);float cv=mix(ra.a,rb.a,w),as=mix(mix(ra.b,rb.b,w),.35,vTp.z*.8);vec3 nr=normalize(n+vec3(rel.x,0.,rel.y)*2.*gRelK);
+      diffuseColor.rgb*=tc*mix(.5,1.08,cv);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.3,.22)*(.5+tc.g*.6),mu*.55);diffuseColor.rgb*=mix(1.,.62,vTp.z*(1.-w*.4));
+      float l0=.4+.6*max(dot(n,r),0.),l1=.4+.6*max(dot(nr,r),0.);vec3 v=normalize(cameraPosition-vP);float br=pow(max(dot(reflect(-r,nr),v),0.),24.)*(1.-as);
+      totalEmissiveRadiance+=vL*br*(.5+2.2*vTp.z);diffuseColor.rgb*=clamp(l1/l0,.4,1.9); }
+    ` + f.slice(j); }; }
   const o = new T.Mesh(g, m); o.name = 'chao'; o.receiveShadow = true; o.frustumCulled = false; grupo.add(o);
 }
 
@@ -183,13 +214,13 @@ const GLNEVOA = `vec3 nevoa(vec3 c,float d){return mix(c,vec3(${new T.Color(NEVO
 const dum = new T.Object3D();
 function instancia(g, mat, L, f, nome, sombra) { const o = new T.InstancedMesh(g, mat, L.length), c = new Float32Array(L.length * 3); L.forEach((q, i) => { dum.rotation.set(0, 0, 0); f(q, dum); dum.updateMatrix(); o.setMatrixAt(i, dum.matrix); const k = typeof q.cor === 'string' ? lin(q.cor) : q.cor; c.set(k, i * 3); }); o.instanceColor = new T.InstancedBufferAttribute(c, 3); o.name = nome; o.frustumCulled = false; o.castShadow = !!sombra; o.receiveShadow = false; grupo.add(o); return o; }
 // material aceso das instâncias: cor por instância, degradê por altura, facetas e contorno
-const aceso = (corpo, pre = '') => new T.ShaderMaterial({ uniforms: { t: tm }, vertexShader: `varying vec3 vC,vN,vV,vO;varying float vD,vF;attribute vec3 tinta;varying vec3 vT;void main(){vC=instanceColor;vO=position;vT=tinta;vec4 w=instanceMatrix*vec4(position,1.);vF=instanceMatrix[3].x*1.7+instanceMatrix[3].z;mat3 m=mat3(instanceMatrix);vec3 n=normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));vec4 q=modelViewMatrix*w;vN=normalMatrix*(m*n);vD=-q.z;vV=q.xyz;gl_Position=projectionMatrix*q;}`,
-  fragmentShader: `varying vec3 vC,vN,vV,vO,vT;varying float vD,vF;uniform float t;${GLNEVOA}${pre}void main(){perto(vD,3.2,5.);vec3 n=normalize(vN),v=normalize(-vV);float fr=pow(1.-abs(dot(n,v)),2.);float lu=.5+.5*n.y;vec3 c;${corpo}gl_FragColor=vec4(c,1.);${FIM}gl_FragColor.rgb=nevoa(gl_FragColor.rgb,vD);}` });
+const aceso = (corpo, pre = '', tex) => new T.ShaderMaterial({ uniforms: tex && rico ? Object.assign({ t: tm }, UT) : { t: tm }, vertexShader: `varying vec3 vC,vN,vV,vO,vNo;varying float vD,vF;attribute vec3 tinta;varying vec3 vT;void main(){vC=instanceColor;vO=position;vNo=normal;vT=tinta;vec4 w=instanceMatrix*vec4(position,1.);vF=instanceMatrix[3].x*1.7+instanceMatrix[3].z;mat3 m=mat3(instanceMatrix);vec3 n=normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));vec4 q=modelViewMatrix*w;vN=normalMatrix*(m*n);vD=-q.z;vV=q.xyz;gl_Position=projectionMatrix*q;}`,
+  fragmentShader: `varying vec3 vC,vN,vV,vO,vT,vNo;varying float vD,vF;uniform float t;${GLNEVOA}${pre}void main(){perto(vD,3.2,5.);vec3 n=normalize(vN),v=normalize(-vV);float fr=pow(1.-abs(dot(n,v)),2.);float lu=.5+.5*n.y;vec3 c;${corpo}gl_FragColor=vec4(c,1.);${FIM}gl_FragColor.rgb=nevoa(gl_FragColor.rgb,vD);}` });
 const malha = (P, tinta) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); if (tinta) g.setAttribute('tinta', new T.Float32BufferAttribute(tinta, 3)); return g; };
 { // cristal hexagonal de ponta inclinada, base em y=0, altura 1
   const P = [], pt = (i, r, y) => { const a = i / 6 * 2 * PI; return [sin(a) * r, y + (y > .5 ? .05 * sin(a) : 0), cos(a) * r]; };
   for (let i = 0; i < 6; i++) { const a = pt(i, .8, 0), b = pt(i + 1, .8, 0), c = pt(i, 1, .72), d = pt(i + 1, 1, .72); P.push(...a, ...b, ...c, ...b, ...d, ...c, ...c, ...d, .12, 1, .05); }
-  instancia(malha(P), aceso('float h=vO.y;float pu=.85+.15*sin(t*1.3+vF);c=vC*mix(.16,.78,pow(h,1.3))*pu*(.6+.55*lu);c+=(vC*.7+.12)*fr*.75;c+=vec3(1.)*pow(max(0.,dot(n,normalize(vec3(.3,.8,.5)))),24.)*.35;'), cristais, (q, d) => { d.position.set(q.x, q.y, q.z); d.rotation.set(q.ax, q.ry, q.az, 'XZY'); d.scale.set(q.l, q.h, q.l); }, 'cristais');
+  instancia(malha(P), aceso('float h=vO.y;float pu=.85+.15*sin(t*1.3+vF);c=vC*mix(.1,.74,pow(h,1.25))*pu*(.55+.6*lu);float fi=sin(vO.x*7.+vO.y*9.+vF)+sin(vO.z*8.-vO.y*13.);c+=vC*smoothstep(1.1,1.9,fi+abs(dot(n,v))*.5)*.5*h;c+=(vC*.9+.1)*pow(1.-fr,3.)*.28*smoothstep(.1,.7,h);c+=(vC*.7+.16)*fr*.85;c+=vec3(1.)*pow(max(0.,dot(n,normalize(vec3(.3,.8,.5)))),24.)*.35;'), cristais, (q, d) => { d.position.set(q.x, q.y, q.z); d.rotation.set(q.ax, q.ry, q.az, 'XZY'); d.scale.set(q.l, q.h, q.l); }, 'cristais');
   dum.rotation.order = 'XYZ';
 }
 { // cogumelo: pé, saia de lamelas e chapéu com pintas
@@ -198,13 +229,15 @@ const malha = (P, tinta) => { const g = new T.BufferGeometry(); g.setAttribute('
   const g = malha(P, K), N = g.attributes.normal, A = g.attributes.position; for (let i = 0; i < N.count; i++) { const x = A.getX(i), y = A.getY(i), z = A.getZ(i), r = hypot(x, z) || 1; if (y > .7) { const l = hypot(x, (y - .62) * 1.2, z) || 1; N.setXYZ(i, x / l, (y - .62) * 1.2 / l, z / l); } else if (y < .66) N.setXYZ(i, x / r, 0, z / r); }
   instancia(g, aceso('float pu=.85+.15*sin(t*1.1+vF);float ch=smoothstep(1.2,1.8,vT.x),la=smoothstep(.2,.9,vT.x)*(1.-ch);float an=atan(vO.x,vO.z);float pin=smoothstep(.82,.95,sin(an*5.)*sin(vO.y*26.));c=mix(vec3(.5,.42,.62)*(.25+.5*vO.y)+vC*.15,vC*(.32+.55*lu)*pu,ch);c=mix(c,vC*1.05*(.75+.25*sin(an*30.))*pu,la);c+=(vC*.5+.3)*pin*ch*.8;c+=vC*fr*.5;'), cog, (q, d) => { d.position.set(q.x, q.y, q.z); d.rotation.set(q.t, q.r, q.t * .7); d.scale.setScalar(q.s); }, 'cogumelos');
 }
-const rochaMat = aceso('c=vC*(.55+.75*lu)+vC*fr*.6;');
-{ const g = new T.IcosahedronGeometry(1, 0); if (g.index) g.toNonIndexed(); g.computeVertexNormals(); const alb = q => { const L = brilhoEm(q.x, q.y + q.s * .5, q.z), a = lin(q.cor); return a.map((v, i) => v * (L[i] * 1.7 + .05)); }; pedras.forEach(q => q.cor = alb(q)); instancia(g, rochaMat, pedras, (q, d) => { d.position.set(q.x, q.y + q.h * .4, q.z); d.rotation.set(q.r, q.r * 2, 0); d.scale.set(q.s, q.h, q.s); }, 'pedras'); }
+const rochaMat = aceso(rico ? `vec3 tc,nr;float cv,as;vec3 po=vO*2.2+vF;pedra3(po,normalize(vNo),.42,13.,tc,nr,cv,as);float l2=clamp(.5+.5*nr.y,0.,1.);c=vC*tc*mix(.45,1.1,cv)*(.35+1.05*l2)+vC*fr*.45;c=mix(c,vC*vec3(.3,1.2,.8)*tc.g,smoothstep(.45,.85,nr.y)*smoothstep(.8,1.1,tc.g)*.45);` : 'c=vC*(.55+.75*lu)+vC*fr*.6;', GLPEDRA, 1);
+// rocha com volume: cortes planos nas bordas, cantos gastos
+function rochaG(det, seed) { const g = new T.IcosahedronGeometry(1, det), P = g.attributes.position, pl = []; for (let i = 0; i < 9; i++) { const a = i * 2.4 + seed, h = 1 - 2 * (i + .5) / 9, r = sqrt(1 - h * h); pl.push([cos(a) * r, h, sin(a) * r, .74 + .16 * abs(sin(i * 5.3 + seed))]); } const N = []; for (let i = 0; i < P.count; i++) { const v = [P.getX(i), P.getY(i), P.getZ(i)]; let k = 1, q = v; for (const p of pl) { const d = v[0] * p[0] + v[1] * p[1] + v[2] * p[2]; if (d > 0 && p[3] / d < k) { k = p[3] / d; q = p; } } P.setXYZ(i, v[0] * k * 1.12, v[1] * k * 1.12, v[2] * k * 1.12); const l = [q[0] * .7 + v[0] * .3, q[1] * .7 + v[1] * .3, q[2] * .7 + v[2] * .3], m = hypot(...l); N.push(l[0] / m, l[1] / m, l[2] / m); } g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); return g; }
+{ const g = rico ? rochaG(1, 2) : new T.IcosahedronGeometry(1, 0); if (!rico) { if (g.index) g.toNonIndexed(); g.computeVertexNormals(); } const alb = q => { const L = brilhoEm(q.x, q.y + q.s * .5, q.z), a = lin(q.cor); return a.map((v, i) => v * (L[i] * 1.7 + .05)); }; pedras.forEach(q => q.cor = alb(q)); instancia(g, rochaMat, pedras, (q, d) => { d.position.set(q.x, q.y + q.h * .4, q.z); d.rotation.set(q.r, q.r * 2, 0); d.scale.set(q.s, q.h, q.s); }, 'pedras'); }
 { // estalactites e estalagmites, com ponta que pega a luz do lago
   const L = []; for (let i = 0, n = 0; i < 6000 && n < 150; i++) { const x = R() * 62 - 36, z = R() * 66 - 34, s = sala(x, z); if (s > -1.6) continue; n++; const y = tetoReal(x, z) + .45, h = 1.3 + pow(R(), 2.5) * (s < -6 ? 5 : 2.4), q = brilhoEm(x, y - h, z).map((v, a) => v * [.5, .52, .85][a] * 1.1 + [.01, .012, .04][a]); L.push({ x, y, z, h: -h, s: .16 + h * .1, cor: q }); }
   for (let i = 0, n = 0; i < 3000 && n < 26; i++) { const x = R() * 62 - 36, z = R() * 66 - 34, s = sala(x, z); if (s > -.3 || s < -1.8 || !livre(x, z, 3) || lago(x, z) < .4 || noFuro(x, z) < 6) continue; n++; const h = .8 + R() * 1.8, y = ground(x, z) - .2; L.push({ x, y, z, h, s: .2 + h * .14, cor: brilhoEm(x, y + h * .5, z).map((v, a) => v * [.5, .48, .85][a] * 1.1) }); if (s < -.7) col.push({ x, z, r: .22 + h * .12 }); }
   const P = [], pf = [[1, 0], [.62, .22], [.5, .3], [.26, .62], [.001, 1]]; for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) { const q = (a, b) => { const w = (a + b * .5) / 6 * 2 * PI; return [sin(w) * pf[b][0], pf[b][1], cos(w) * pf[b][0]]; }; P.push(...q(i, j), ...q(i + 1, j), ...q(i, j + 1), ...q(i + 1, j), ...q(i + 1, j + 1), ...q(i, j + 1)); }
-  const m = aceso('c=vC*(.55+.5*(1.-lu))*(.6+.9*vO.y)+vC*fr*.5;'); m.side = T.DoubleSide; instancia(malha(P), m, L, (q, d) => { d.position.set(q.x, q.y, q.z); d.rotation.set(0, q.x * 9, 0); d.scale.set(q.s, q.h, q.s); }, 'estalactites');
+  const m = aceso(rico ? `vec3 tc,nr;float cv,as;vec3 po=vec3(vO.x*.7,vO.y*2.6,vO.z*.7)+vF;pedra3(po,normalize(vNo),.55,13.,tc,nr,cv,as);float an=.5+.5*sin(vO.y*26.+sin(vF)*3.+tc.r*2.);c=vC*tc*mix(.4,1.05,cv)*(.3+.45*(1.-lu))*(.55+.75*vO.y)*(.86+.2*an)+vC*fr*.22;` : 'c=vC*(.55+.5*(1.-lu))*(.6+.9*vO.y)+vC*fr*.5;', GLPEDRA, 1); m.side = T.DoubleSide; instancia(malha(P), m, L, (q, d) => { d.position.set(q.x, q.y, q.z); d.rotation.set(0, q.x * 9, 0); d.scale.set(q.s, q.h, q.s); }, 'estalactites');
 }
 
 // ================================================================ o fio da vila: guia da entrada até o buraco

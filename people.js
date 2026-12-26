@@ -226,7 +226,7 @@ function Rig(extra) {
 // ---------------------------------------------------------------- material único por criatura
 // brilho próprio, verniz, contorno de luz e clarão de dano no mesmo shader
 function material(T) {
-  const u = { uPulso: { value: 1 }, uFlash: { value: 0 }, uRim: { value: new T.Color(.34, .27, .36) } }, m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: 0 });
+  const u = { uPulso: { value: 1 }, uFlash: { value: 0 }, uRim: { value: new T.Color(.34, .27, .36) }, uPele: { value: new T.Color(.5, .2, .1) } }, m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: 0 });
   m.userData.u = u;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
@@ -234,6 +234,7 @@ function material(T) {
     s.fragmentShader = 'varying vec2 vAux;uniform float uPulso,uFlash;uniform vec3 uRim;\n' + s.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.2,vAux.y);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=diffuseColor.rgb*(vAux.x*uPulso+.05)+uRim*rim*(diffuseColor.rgb+.12)*(1.-min(vAux.x,1.))+vec3(1.,.82,.66)*uFlash;diffuseColor.rgb*=1.-.7*min(vAux.x,1.);');
+    if (window.GRAFICO) GRAFICO.corpo(s, true);
   };
   return m;
 }
@@ -256,7 +257,7 @@ const cachos = (x, y, z, a, b, c, r, n, cor, filtro) => Array.from({ length: n }
 
 function gente(o) {
   const r = Rig({ height: 1.75 * (o.tam || 1), tam: o.tam || 1, boca: [0, 1.4, .2], cor: o.cor || '#ffbe45', pers: { curva: 0, ritmo: 1, gesto: 1, cima: -.8, sob: 0, ...o.pers }, ...(o.rig || {}) });
-  const { pele, cabelo, L = 1, B = 1, Q = 1, G = 1, camisa, calca, bota } = o, P2 = mc(pele, '#ff5a4a', .22), CS = mc(pele, '#2a0f14', .62);
+  r.pele = o.pele; const { pele, cabelo, L = 1, B = 1, Q = 1, G = 1, camisa, calca, bota } = o, P2 = mc(pele, '#ff5a4a', .22), CS = mc(pele, '#2a0f14', .62);
   const cl = .03;
   r.osso('quadril', 'raiz', [0, .8, 0], molda([E(0, .81, 0, .148 * Q, .11, .118 * Q, calca), par(K(.075 * Q, .77, 0, .095, .66, 0, .088 * G, .08 * G, calca, { k: .06 }))], cl), (o.noQuadril || (() => []))());
   // tronco
@@ -524,7 +525,7 @@ function preparar(T, id) {
   return cache[id] = r;
 }
 function make(T, id) {
-  if (!DEF[id]) id = 'dalva'; const r = preparar(T, id), grupo = new T.Group(), mat = material(T), b = {}, s = { sem: Math.random(), st: '', t0: 0 }; let tri = 0, malhas = 0;
+  if (!DEF[id]) id = 'dalva'; const r = preparar(T, id), grupo = new T.Group(), mat = material(T); if (r.pele) mat.userData.u.uPele.value.set(r.pele).convertSRGBToLinear(); const b = {}, s = { sem: Math.random(), st: '', t0: 0 }; let tri = 0, malhas = 0;
   for (const n of r.ord) {
     const d = r.B[n], o = d.geo ? new T.Mesh(d.geo, mat) : new T.Group(), pai = d.pai ? r.B[d.pai].piv : [0, 0, 0];
     if (d.geo) { malhas++; tri += d.tri; o.castShadow = !d.fino; o.receiveShadow = !d.fino && n !== 'cabeca'; }

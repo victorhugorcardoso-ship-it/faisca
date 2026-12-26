@@ -22,10 +22,10 @@ const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cru = h => new T.Colo
 const S = SALVO.carregar(), B = BALANCE, ORD = STORY.flags, W = B.town, VT = STORY.town;
 
 // ================================================================ renderizador e luz global
-const ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const ren = new T.WebGLRenderer({ antialias: !(window.GRAFICO && self.WebGL2RenderingContext) /* o acabamento já suaviza as bordas */, powerPreference: 'high-performance' });
 let pr = min(self.devicePixelRatio || 1, 2); ren.setPixelRatio(pr); ren.outputEncoding = T.sRGBEncoding; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1;
 ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap; ren.info.autoReset = false;
-document.body.prepend(ren.domElement); const cv = ren.domElement;
+if (window.GRAFICO) GRAFICO.criar(T, ren); document.body.prepend(ren.domElement); const cv = ren.domElement;
 const sc = new T.Scene(); sc.fog = new T.Fog(0xffffff, 30, 100); const cam = new T.PerspectiveCamera(55, 1, .12, 330);
 let retrato = true, vs = 0, hs = 0, hsAlvo = 0; // hs: desvio para a esquerda, na luta em paisagem; vs: quanto a imagem sobe para dar lugar ao painel de baixo
 function projetar() { cam.updateProjectionMatrix(); cam.projectionMatrix.elements[9] = -vs; cam.projectionMatrix.elements[8] = hs; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); }
@@ -39,7 +39,7 @@ sc.add(hemi, sol, sol.target, luzP, luzE); // o número de luzes nunca muda: evi
 
 // ---------------------------------------------------------------- clima: cores que deslizam de uma região para outra
 const CLIMAS = {
-  vila: { topo: '#33307c', meio: '#b9608f', hor: '#ffa673', nev: '#e09a8c', sol: '#ffc88f', hc: '#c3b0ff', hg: '#77644f', n0: 40, n1: 128, ps: 2.2, ph: .72, est: .12 },
+  vila: { topo: '#2c2a78', meio: '#a5588f', hor: '#ff9e74', nev: '#c98a9a', sol: '#ffb478', hc: '#a494ff', hg: '#7a5a5c', n0: 34, n1: 135, ps: 2.25, ph: .66, est: .16 },
   floresta: { topo: '#25346f', meio: '#6f6aa8', hor: '#f2b08f', nev: '#a59bb4', sol: '#ffd6a0', hc: '#a9bdff', hg: '#3f6f5c', n0: 26, n1: 100, ps: 2.15, ph: .74, est: .15 },
   corrompida: { topo: '#1b1648', meio: '#5f3480', hor: '#ea6f80', nev: '#7e4a80', sol: '#ffbfa0', hc: '#a99bff', hg: '#54406a', n0: 17, n1: 80, ps: 1.95, ph: .8, est: .3 },
   torre: { topo: '#16113f', meio: '#5d3486', hor: '#ff935c', nev: '#94558a', sol: '#ffb486', hc: '#b99cff', hg: '#5b4470', n0: 26, n1: 105, ps: 2.2, ph: .78, est: .4 },
@@ -53,10 +53,12 @@ const ceu = new T.Mesh(new T.SphereGeometry(210, 32, 20), new T.ShaderMaterial({
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `varying vec3 p;uniform float t,est,fio;uniform vec3 topo,meio,hor;float h(vec2 v){return fract(sin(dot(v,vec2(12.9,78.2)))*43758.5);}
   float n(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+  vec2 nuv(float az,float y){return vec2(n(vec2(az*5.+t*.003,3.))*.55+n(vec2(az*13.,y*17.+7.))*.3+n(vec2(az*31.,y*42.))*.15,.1+.2*n(vec2(az*2.6+9.,1.)));}
   void main(){vec3 q=normalize(p);float y=q.y;vec3 c=mix(hor,meio,smoothstep(0.,.26,y));c=mix(c,topo,smoothstep(.16,.62,y));
   vec3 s=normalize(vec3(.93,.13,.27));float d=max(dot(q,s),0.),dia=1.-smoothstep(.5,1.,est);c+=(hor*.6+.1)*pow(d,10.)*.55*dia;c=mix(c,vec3(1.,.94,.74),smoothstep(.9952,.9958,d)*dia);
   vec3 l=normalize(vec3(-.35,.5,.62));float m=dot(q,l);c=mix(c,vec3(.93,.95,1.),smoothstep(.9965,.9972,m)*(1.-smoothstep(.9962,.997,dot(q,normalize(vec3(-.31,.52,.63)))))*(1.-dia));c+=vec3(.3,.36,.6)*pow(max(m,0.),60.)*.5*(1.-dia);
   vec2 w=q.xz/(abs(y)+.16);float k=n(w*1.3+t*.008)*.6+n(w*3.4+t*.012)*.4;c=mix(c,mix(hor*1.1,meio,.35),smoothstep(.52,.86,k)*smoothstep(.02,.18,y)*(.55-.3*est));
+  float az=atan(q.x,q.z);vec2 nv=nuv(az,y);float em=smoothstep(2.5,3.14159,abs(az))*.5;if(em>0.)nv=mix(nv,nuv(az-sign(az)*6.283185,y),em);float nb=nv.x,tp=nv.y,cu=smoothstep(-.02,.17,nb-.44+(tp-y)*1.7)*smoothstep(.015,.09,y)*smoothstep(tp+.16,tp-.02,y);float lu=clamp(.5+(nb-.5)*1.6+(y-tp)*2.6+.35*q.x,0.,1.);c=mix(c,mix(mix(meio,topo,.35)*.95,hor*1.04+vec3(.05,.06,.06),lu),cu*(.72-.45*est));
   vec2 g=floor(w*26.),gf=fract(w*26.)-.5-(vec2(h(floor(w*26.)+7.),h(floor(w*26.)+13.))-.5)*.6;float e=step(.955,h(g))*smoothstep(.17,.02,length(gf))*(.6+h(g+5.));c+=e*est*smoothstep(.1,.4,y)*(.5+.5*sin(t*1.5+h(g+3.)*40.))*vec3(.9,.95,1.);
   float f=sin(w.x*.8+sin(w.y*.6+t*.05)*1.8);c+=vec3(1.,.72,.35)*smoothstep(.985,1.,f)*smoothstep(.1,.5,y)*(.05+.25*fio);gl_FragColor=vec4(c,1.);}` }));
 ceu.renderOrder = -2; sc.add(ceu);
@@ -65,7 +67,7 @@ function clima(k) { // aproxima o clima atual do alvo
   const a = climaAlvo, U = MUNDO.U; ceuU.topo.value.lerp(a.topo, k); ceuU.meio.value.lerp(a.meio, k); ceuU.hor.value.lerp(a.hor, k); ceuU.est.value += (a.est - ceuU.est.value) * k;
   sc.fog.color.lerp(a.nev, k); sc.fog.near += (a.n0 - sc.fog.near) * k; sc.fog.far += (a.n1 - sc.fog.far) * k;
   sol.color.lerp(a.sol, k); sol.intensity += (a.ps - sol.intensity) * k; hemi.color.lerp(a.hc, k); hemi.groundColor.lerp(a.hg, k); hemi.intensity += (a.ph - hemi.intensity) * k;
-  U.nevoaC.value.copy(sc.fog.color); U.nevoa.value.set(sc.fog.near, sc.fog.far); U.rim.value.copy(hemi.color).multiplyScalar(.34);
+  U.nevoaC.value.copy(sc.fog.color); U.nevoa.value.set(sc.fog.near, sc.fog.far); U.rim.value.copy(hemi.color).multiplyScalar(.34); if (window.GRAFICO) { const g = GRAFICO.U, f = R === mundo ? 1 : 0; g.gCeu.value.copy(hemi.color).multiplyScalar(hemi.intensity * .62); g.gHor.value.copy(sc.fog.color).multiplyScalar(hemi.intensity * .62); g.gSolC.value.copy(sol.color).multiplyScalar(sol.intensity * .42); g.gK.value.set(f, f, f * mix(1.5, .62, lim((sol.intensity - .6) / 1.5)), 0); }
 }
 
 // ================================================================ mundo e elenco
@@ -294,7 +296,7 @@ async function sairGruta(fundos) { modoDe('cena'); await UI.cortina(1); trocaEsp
 function aplicarObst() { if (R === casa) return; for (const id of S.obst) R.abrir(id, true); for (const id of S.baus) if (R.baus[id]) R.baus[id].abrir(1); for (const id of S.mudos) if (R.mudos[id]) R.mudos[id].acende(true); for (const id in R.cantos || {}) if (S.vila.cantos.includes(id)) { const c = R.cantos[id]; c.feito = true; c.g.userData.usar(true); } if (R === mundo) { mundo.laje.visible = !(S.lados.laje && S.lados.laje.a); mundo.prumo.visible = !(S.lados.prumo && S.lados.prumo.a); mundo.balde.rotation.x = S.obst.includes('balde') ? 1.5 : 0; } }
 
 // ---------------------------------------------------------------- vaga-luzes
-const vagas = STORY.luzes.lista.map(d => { const g = new T.Group(), m = new MUNDO.Molde(); m.em(0, 0, 0).add(MUNDO.G.oct, '#fff6c8', 0, 0, 0, .1, .16, .1, 0, 0, 0, { brilho: 2.4 }); g.add(m.malha(false), MUNDO.halo('#ffdc6a', 2.3, .75), MUNDO.halo('#fff8d8', .7, 1)); g.visible = false; sc.add(g); return { id: d.id, d, g, x: 0, z: 0, y: 1, k: 0, fora: d.region !== 'gruta', pego: false }; });
+const vagas = STORY.luzes.lista.map(d => { const g = new T.Group(), m = new MUNDO.Molde(); m.em(0, 0, 0).add(MUNDO.G.oct, '#fff6c8', 0, 0, 0, .1, .16, .1, 0, 0, 0, { brilho: window.GRAFICO && GRAFICO.rico ? 1.1 : 2.4 }); g.add(m.malha(false), ...(window.GRAFICO && GRAFICO.rico ? [MUNDO.halo('#ffc860', 1.7, .34), MUNDO.halo('#ffe6a0', .5, .5)] : [MUNDO.halo('#ffdc6a', 2.3, .75), MUNDO.halo('#fff8d8', .7, 1)])); g.visible = false; sc.add(g); return { id: d.id, d, g, x: 0, z: 0, y: 1, k: 0, fora: d.region !== 'gruta', pego: false }; });
 const noTempo = d => (!d.de || jaFoi(d.de)) && (!d.ate || nivelFlag(S.flag) <= nivelFlag(d.ate));
 const ALTOS = { l4: .6, l9: .5, l10: 1.5, l12: 1.7 };
 function vagaluzes(dt) {
@@ -643,6 +645,10 @@ J.usarItem = (it, id) => { // fora da luta, pela bolsa
   const m = membro(id); if (!(S.itens[it] > 0) || !m) return false; if (it === 'centelha') { if (S.energia >= B.energy.max) return false; S.energia = min(B.energy.max, S.energia + B.items.centelha.value); } else if (it === 'seiva') { if (m.hp <= 0 || m.hp >= vidaMax(m)) return false; m.hp = min(vidaMax(m), round(m.hp + vidaMax(m) * B.items.seiva.value)); } else { if (m.hp > 0) return false; m.hp = round(vidaMax(m) * B.items.orvalho.value); }
   S.itens[it]--; som('cura'); const e = J.equipeEm(id); FX.cura(e.x, e.y == null ? py : e.y, e.z); UI.equipe(); salvar(); return true; };
 J.fonte = () => { parado = false; trocaEspaco(false); porta(-47, -8.4, yawPara(-47, -8.4, -50, -12), -2); chefes(); curarTudo(); chegou(1); clima(1); };
+// qualidade da imagem: automática desce sozinha se o ritmo cair
+const QUAL = { 3: { pr: 2, sombra: 1536, tri: 330000 }, 2: { pr: 1.7, sombra: 1280, tri: 285000 }, 1: { pr: 1.6, sombra: 1024, tri: 230000 } }, DPR = self.devicePixelRatio || 1;
+function qualidade(n) { const G = window.GRAFICO; if (!G) return; const q = QUAL[n]; G.est.nivel = n; G.est.esc = S.grafico ? 1 : .85; G.U.gRelK.value = n > 1 ? 1 : 0; mundo.teto(q.tri, n); pr = min(DPR, q.pr); ren.setPixelRatio(pr); if (sol.shadow.mapSize.x !== q.sombra) { sol.shadow.mapSize.set(q.sombra, q.sombra); if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; } } ren.shadowMap.autoUpdate = true; tamanho(); }
+if (window.GRAFICO) { J.grafico = { nome: () => S.grafico ? GRAFICO.est.NOMES[S.grafico] : 'Automática (' + GRAFICO.est.NOMES[GRAFICO.est.nivel].toLowerCase() + ')', troca() { S.grafico = (S.grafico + 1) % 4; qualidade(S.grafico || GRAFICO.est.sugerido || 3); salvar(); }, poe: qualidade }; const q = /[?&]q=([123])/.exec(location.search); qualidade(q ? +q[1] : S.grafico || 3); }
 J.recomecar = async () => { await UI.cortina(1); UI.fecharTudo(); SALVO.apagar(); if (R !== mundo) trocaEspaco(false); for (const id in mundo.obst) mundo.fechar(id); for (const id in mundo.baus) mundo.baus[id].abrir(0); for (const v of vagas) { v.pego = false; v.k = 0; } for (const p of pastos) { soltar(p); p.on = false; p.id = null; p.volta = 0; } recados.length = 0; for (const id in mundo.mudos) mundo.mudos[id].acende(false); for (const id in mundo.cantos) { const c = mundo.cantos[id]; if (c.feito) { mundo.coisas.remove(c.g); mundo.cantos[id] = mundo.fazCanto(mundo.coisas, c.id, c.tipo, c.x, c.z, c.y); } } for (const e of equipe) veste(e.g, e.id, 0); filaB.length = 0; feitosLuta.length = 0; UI.lascas(0, 1); arranca(); return comecar(); };
 function arranca() { // põe tudo no lugar segundo o jogo salvo
   const q = S.flag && S.pos; [px, pz] = q ? [S.pos.x, S.pos.z] : mundo.pontos.inicio; trocaEspaco(!!q && S.pos.r === 'gruta'); aplicarFlag(); lampOff(!!S.flag && !jaFoi('fim')); if (R.bloqueado(px, pz)) [px, pz] = R === caverna ? [R.c.entry.x, R.c.entry.z] : mundo.pontos.inicio;
@@ -658,13 +664,24 @@ J.palcoIntro = { lamp: lampOff, gesto: v => { gesto = v; }, festeja: v => { equi
 document.addEventListener('visibilitychange', () => { largaToque(); /* o iPhone pode engolir o fim do toque */ if (document.hidden && podeSalvar()) salvar(); }); addEventListener('pagehide', () => { if (podeSalvar()) salvar(); });
 addEventListener('click', () => { ligaSom(); if (modo === 'titulo' && !(window.INTRO && INTRO.ativo)) faixa('titulo'); }, { once: true });
 
-const desenhar = () => { ren.info.reset(); ren.render(sc, cam); if (R === mundo && ren.shadowMap.autoUpdate) mundo.folga(ren.info.render.triangles); }; let ant = 0, lentos = 0, nq = 0;
+// ?fps no endereço: contador discreto, para medir no aparelho
+let placar = null; if (/[?&]fps\b/.test(location.search)) { const d = document.createElement('div'); d.id = 'fps'; d.style.cssText = 'position:fixed;left:calc(env(safe-area-inset-left) + 8px);bottom:calc(env(safe-area-inset-bottom) + 6px);z-index:99;font:600 11px/1.3 ui-monospace,Menlo,monospace;color:#fff;background:#0008;padding:3px 7px;border-radius:7px;pointer-events:none;white-space:pre'; d.textContent = '-- qps'; document.body.append(d); let n = 0, s = 0, pior = 0; const L = []; placar = ms => { n++; s += ms; L.push(ms); pior = max(pior, ms); if (s < 700) return; const i = ren.info.render; L.sort((a, b) => a - b); d.textContent = round(1000 / L[L.length >> 1]) + ' qps  pior ' + round(pior) + ' ms\n' + i.calls + ' desenhos  ' + round(i.triangles / 1000) + ' mil tri\n' + (window.GRAFICO ? GRAFICO.est.NOMES[GRAFICO.est.nivel] + '  ' : '') + ren.domElement.width + 'x' + ren.domElement.height + (window.GRAFICO ? '  ' + round(GRAFICO.est.esc * 100) + '%' : ''); n = s = pior = L.length = 0; }; }
+// no automático, a resolução da cena desce e sobe em passos pequenos para segurar 60 quadros; só depois disso cai o nível
+// regras: quadro isolado muito longo não conta; depois de mudar, espera assentar; só age com duas janelas ruins seguidas; nunca cai sozinho para Leve nem troca o tamanho da tela
+const rt = { v: [], bom: 0, ruim: 0, espera: 1200, folga: 120, ms0: 0, passos: 0, preso: false }, ESCALAS = [.7, .78, .85, .93, 1];
+J.ritmoZera = () => { rt.v.length = 0; rt.ruim = rt.bom = 0; rt.folga = 150; };
+function ritmo(ms) { const G = window.GRAFICO; if (!G || !G.rico || S.grafico || self.__medindo || modo === 'titulo' || modo === 'intro' || t < 3) return; if (rt.folga > 0) { rt.folga--; return; } if (ms > 90) return; rt.v.push(ms); if (rt.v.length < 75) return;
+  const m = rt.v.sort((a, b) => a - b).slice(7, 68).reduce((a, b) => a + b) / 61, e = G.est; rt.v.length = 0; if (rt.preso) return; let k = 0; while (k < ESCALAS.length - 1 && ESCALAS[k] < e.esc - .01) k++;
+  if (m > 18.6) { if (rt.bom > 0 && rt.bom < 300) rt.espera = min(14400, rt.espera * 2); rt.bom = 0; if (++rt.ruim < 2) return; rt.ruim = 0; if (!rt.passos) rt.ms0 = m; rt.passos++; if (k > 0) { e.esc = ESCALAS[k - 1]; rt.folga = 45; if (k === 1 && m > rt.ms0 * .97 && m > 31 && rt.passos > 1) { rt.preso = true; e.esc = .85; } } /* reduzir não mudou nada: o aparelho está limitado a 30 */ else if (e.nivel === 3 && !rt.ralo) { rt.ralo = 1; mundo.teto(QUAL[2].tri, 2); rt.folga = 45; } }
+  else { rt.ruim = rt.passos = 0; rt.bom += 75; if (rt.bom > rt.espera && k < ESCALAS.length - 1) { e.esc = ESCALAS[k + 1]; rt.bom = 1; rt.folga = 45; } } }
+let aq = 0; // primeiros quadros do título: aquece os programas
+const desenhar = () => { if (window.GRAFICO && GRAFICO.rico) { const l = []; if (modo !== 'luta' && modo !== 'viagem') { const p = (g, r) => { if (g && g.visible && g.parent) l.push([g.position.x, R.chao(g.position.x, g.position.z), g.position.z, r]); }; p(heroi, .42); for (const e of equipe) if (!e.g.userData.fly) p(e.g, .3 + .28 * (e.g.userData.height || 1)); for (const id in npcs) if (npcs[id].visivel && !npcs[id].senta) p(npcs[id].g, .4); } GRAFICO.manchas(sc, l); } ren.info.reset(); if (R === mundo && aq < 7) { mundo.aquecer(aq < 6 ? aq % 2 === 0 : null); aq++; mundo.visibilidade(cam, px, pz, 132); } if (window.GRAFICO) GRAFICO.desenhar(sc, cam); else ren.render(sc, cam); if (R === mundo && ren.shadowMap.autoUpdate) mundo.folga(ren.info.render.triangles); }; let ant = 0, lentos = 0, nq = 0;
 function laco_(n) { // resolução cai sozinha se o aparelho não acompanhar
-  if (self.__hold) return; requestAnimationFrame(laco_); const real = n - ant, dt = min(.05, real / 1000 || .016); ant = n; if (perdeu) { /* sem 3D o jogo espera; se não voltar em 4 s, oferece recarregar */ if (perdeu > 0 && (perdeu += dt) > 5) { perdeu = -1; UI.recarregar(); } return; } if (real > 24 && real < 200) lentos++;
-  if (++nq === 90) { if (lentos > 40) { if (pr > .95) { pr = max(.9, pr - .3); ren.setPixelRatio(pr); tamanho(); } else if (ren.shadowMap.autoUpdate) ren.shadowMap.autoUpdate = false; else if (sol.shadow.mapSize.x > 1024) { sol.shadow.mapSize.set(1024, 1024); if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; } } } lentos = nq = 0; }
+  if (self.__hold) return; requestAnimationFrame(laco_); const real = n - ant, dt = min(.05, real / 1000 || .016); ant = n; if (perdeu) { /* sem 3D o jogo espera; se não voltar em 4 s, oferece recarregar */ if (perdeu > 0 && (perdeu += dt) > 5) { perdeu = -1; UI.recarregar(); } return; } if (real > 24 && real < 200) lentos++; if (real < 200) ritmo(real);
+  if (placar) placar(real); if (++nq === 90) { if (window.GRAFICO && GRAFICO.rico) { /* quem cuida é ritmo() */ } else if (lentos > 40 && !(window.GRAFICO && S.grafico)) { if (pr > .95) { pr = max(.9, pr - .3); ren.setPixelRatio(pr); tamanho(); } else if (ren.shadowMap.autoUpdate) ren.shadowMap.autoUpdate = false; else if (sol.shadow.mapSize.x > 1024) { sol.shadow.mapSize.set(1024, 1024); if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; } } } lentos = nq = 0; }
   if (!ren.shadowMap.autoUpdate) ren.shadowMap.needsUpdate = (nq & 1) === 0; step(dt); desenhar(); }
 // ---------------------------------------------------------------- ganchos de teste
-self.__g = { step, render: desenhar, J, S, info: ren.info, sc, cam, mundo, npcs, vagas, pastos, vet, agir, juntar, entrar: entrarGruta, sair: sairGruta, porta, cenas: { cenaCoruja, cenaLontra, cenaPonte, cenaFinal, cenaVesper, cenaEcoante, abertura },
+self.__g = { trocaEspaco, step, render: desenhar, J, S, info: ren.info, sc, cam, mundo, npcs, vagas, pastos, vet, agir, juntar, entrar: entrarGruta, sair: sairGruta, porta, cenas: { cenaCoruja, cenaLontra, cenaPonte, cenaFinal, cenaVesper, cenaEcoante, abertura },
   get mode() { return modo; }, get flag() { return S.flag; }, get R() { return R; }, get pontos() { return pontos; }, set graca(v) { graca = v; }, pos: () => [px, pz], go: (x, z, y) => { porta(x, z, y); chegou(1); },
   intro: window.INTRO,
   casa: { entrar: entrarCasa, sair: () => sairCasa(), nivel: n => cenaNivel(n), conta, get aberta() { return casa; }, get fila() { return filaB.length; } },

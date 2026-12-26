@@ -23,7 +23,7 @@ function sup(m, nu, nv, pos, cor, o = {}) {
     a.set(u1[0] - u0[0], u1[1] - u0[1], u1[2] - u0[2]); b.set(v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]); a.cross(b); if (a.lengthSq() < 1e-16) a.set(0, 1, 0); if (o.vira) a.negate(); a.applyMatrix3(nm).normalize();
     p.set(q[0], q[1], q[2]).applyMatrix4(m.m); P.push([p.x, p.y, p.z]); N.push([a.x, a.y, a.z]); C.push(lin(cor(u, v))); B.push(val(o.brilho, u, v)); W.push(val(o.vento, u, v));
   }
-  let CC = null; const poe = (k, s) => { m.p.push(...P[k]); m.n.push(N[k][0] * s, N[k][1] * s, N[k][2] * s); m.c.push(...(CC || C[k])); m.a.push(B[k], W[k]); };
+  let CC = null; const TX = m.t && o.tex != null ? P.map((q, k) => { const i = k % (nu + 1), j = (k - i) / (nu + 1), c = pos(i / nu, j / nv), f = 1 / window.GRAFICO.METROS[o.tex]; return [(c[0] + c[2]) * f, c[1] * f, o.tex + 1]; }) : null; if (TX) m.alinha(); const poe = (k, s) => { if (TX) m.t.push(...TX[k]); m.p.push(...P[k]); m.n.push(N[k][0] * s, N[k][1] * s, N[k][2] * s); m.c.push(...(CC || C[k])); m.a.push(B[k], W[k]); };
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     if (o.chapado) CC = lin(cor((i + .5) / nu, (j + .5) / nv)); const k = j * (nu + 1) + i, q = [k, k + 1, k + nu + 1, k + 1, k + nu + 2, k + nu + 1], inv = [q[0], q[2], q[1], q[3], q[5], q[4]];
     for (const x of o.vira ? inv : q) poe(x, 1); if (o.dupla) for (const x of o.vira ? q : inv) poe(x, -1);
@@ -53,14 +53,14 @@ const LARG = 7.2, FUNDO = -3, FRENTE = 3.3, BEIRA = 2.95, CUME = 5.3, teto = x =
 const cantoEscuro = (x, y, z) => { const a = LARG / 2 - abs(x), b = z - FUNDO, q = (d, f) => mix(f, 1, ss(-.05, .75, d)); return (y < .02 ? q(min(a, b), .5) : b < .05 ? q(min(a, y), .55) * q(teto(x) - y, .5) : a < .05 ? q(min(b, y), .55) * q(BEIRA - y, .6) : 1) * (z > 1.9 ? mix(1, .45, ss(1.9, 2.9, z)) : 1); };
 // furos: janelas na parede do fundo [x0,x1,y0,y1]; a vista aparece atrás. o.parede(x,y,lado) e o.piso(m)
 function sala(m, o) {
-  o.piso(m);
+  o.piso(m); const mp = o.matPar == null ? 1 : o.matPar; // reboco, ou tábua pintada na oficina
   const nx = 24, ny = 14, H = o.furos || [], fx = u => (u - .5) * LARG;
   for (let i = 0; i < nx; i++) { // fundo em colunas, com vãos de janela
     const x0 = fx(i / nx), x1 = fx((i + 1) / nx), f = H.find(q => (x0 + x1) / 2 > q[0] && (x0 + x1) / 2 < q[1]), faixas = f ? [[0, f[2]], [f[3], 1e9]] : [[0, 1e9]];
-    for (const [a, b] of faixas) sup(m, 1, f ? 5 : ny, (u, v) => { const x = mix(x0, x1, u), t = min(b, teto(x)); return [x, mix(a, t, v), FUNDO]; }, (u, v) => { const x = mix(x0, x1, u); return o.parede(x, mix(a, min(b, teto(x)), v), 0); });
+    for (const [a, b] of faixas) sup(m, 1, f ? 5 : ny, (u, v) => { const x = mix(x0, x1, u), t = min(b, teto(x)); return [x, mix(a, t, v), FUNDO]; }, (u, v) => { const x = mix(x0, x1, u); return o.parede(x, mix(a, min(b, teto(x)), v), 0); }, { tex: mp });
   }
   for (const s of [-1, 1]) {
-    sup(m, 14, 8, (u, v) => [s * LARG / 2, v * BEIRA, mix(FUNDO, FRENTE, u)], (u, v) => o.parede(mix(FUNDO, FRENTE, u), v * BEIRA, s), { vira: s < 0 });
+    sup(m, 14, 8, (u, v) => [s * LARG / 2, v * BEIRA, mix(FUNDO, FRENTE, u)], (u, v) => o.parede(mix(FUNDO, FRENTE, u), v * BEIRA, s), { vira: s < 0, tex: mp });
     sup(m, 8, 8, (u, v) => { const x = s * mix(0, LARG / 2, u); return [x, teto(x), mix(FUNDO, FRENTE - .6, v)]; }, (u, v) => mc(o.forro, '#120a22', .25 + (floor(v * 8) % 2) * .06), { vira: s < 0 });
   }
   // rodapé, barrado, pilares e vigas
@@ -256,7 +256,7 @@ function oficina(tempo, dono) {
   semente = 37; const c = novo(), m = novo(), noite = { value: 0 }, MAD = '#96623f', MAD2 = '#4f3a48';
   sala(c, { madeira: MAD, madeira2: MAD2, forro: '#4a5568', pilares: [-3.5, 3.5, -2.0, 2.05],
     piso: m => { for (let i = 0; i < 21; i++) for (let j = 0; j < 4; j++) { const d = 7.2 / 3; m.add(G.caixa, ['#a07a62', '#8d6a5a', '#b08a6c', '#96725e'][(i * 3 + j * 5) % 4], (j - 1.5) * d + (i * 5 % 4) * .5 - .7, -.04, FUNDO + .15 + i * .3, d - .014, .08, .286); } sup(m, 4, 4, (u, v) => [mix(-3.6, 3.6, u), -.06, mix(FRENTE, FUNDO, v)], () => '#3f2c38'); },
-    parede: (x, y) => mc(mc('#4f8a92', '#3a6a80', ss(0, 3, y)), '#9ad0c0', (floor((x + 9) / .3) % 3) * .12) });
+    matPar: 5, parede: (x, y) => mc(mc('#4f8a92', '#3a6a80', ss(0, 3, y)), '#9ad0c0', (floor((x + 9) / .3) % 3) * .12) });
   for (let i = 0; i < 24; i++) tabua(c, '#2f5668', (i - 11.5) * .3, teto((i - 11.5) * .3) / 2, FUNDO + .005, .022, teto((i - 11.5) * .3), .02); // mata-juntas
   // PAINEL de ferramentas, cada uma com a silhueta pintada atrás
   const px = .82; m.em(px, 0, FUNDO); tabua(m, { de: '#c08a5a', ate: '#e8bc84' }, 0, 2.05, .07, 2.2, 1.55, .06); for (const s of [-1, 1]) { tabua(m, MAD2, 0, 2.05 + s * .8, .08, 2.34, .1, .1); tabua(m, MAD2, s * 1.13, 2.05, .08, .1, 1.6, .1); }
@@ -372,13 +372,13 @@ function canto(T_, tipo) { // 'vaso' | 'folhas' | 'pedra'. {usar(agora)}: gasta 
 
 // ================================================================ a vila que renasce: o que cada nível do aconchego acrescenta (tabela em story.js)
 const FLORES = ['#ff4a86', '#ffb41e', '#fff6ea', '#ff6a2e', '#8f5cf0'], VERDES = { de: '#12543a', ate: '#5cb844' };
-const moita = (m, x, y, z, a, b, c, i = 0) => m.add(G.copaZ, VERDES, x, y, z, a, b, c, 0, i), flor = (m, i, x, y, z, s, br = .22) => m.add(G.oct, FLORES[(i % 5 + 5) % 5], x, y, z, s * 1.15, s * .75, s * 1.15, .3, i, .2, { brilho: br });
+const moita = (m, x, y, z, a, b, c, i = 0) => m.add(G.copaZ, VERDES, x, y, z, a, b, c, 0, i), flor = (m, i, x, y, z, s, br = .22) => window.MUNDO.Molde.fofo ? m.add(G.florz, { de: '#ffd24a', ate: FLORES[(i % 5 + 5) % 5] }, x, y + s * 1.2, z, s * 1.3, s * 1.3, s * 1.3, .35 * sin(i * 2.1), i, .35 * cos(i * 1.7), { brilho: br * .5 }) : m.add(G.oct, FLORES[(i % 5 + 5) % 5], x, y, z, s * 1.15, s * .75, s * 1.15, .3, i, .2, { brilho: br });
 // caixote de mudança virado jardineira, com a etiqueta ainda colada
 function jardineira(m, x, y, z, w, n, k = 0) { m.add(G.caixa, { de: '#94603c', ate: '#d9a062' }, x, y, z, w, .3, .36); m.add(G.caixa, '#6a3f2e', x, y - .02, z + .02, w * 1.03, .05, .36); m.add(G.caixa, '#fff3d6', x + .06, y + .05, z + .185, .26, .14, .01, 0, 0, .08); for (let i = 0; i < n; i++) { const a = x + (i - (n - 1) / 2) * (w * .92 / n); moita(m, a, y + .24, z + (i % 2 - .5) * .08, w * .56 / n, .22, .2, i); for (let j = 0; j < 3; j++) flor(m, i + k + j * 2, a + (j - 1) * .11, y + .36 + (j === 1 ? .1 : 0), z + .12 + (j === 1 ? -.06 : .03), .085); } }
 const NIVEIS = {
   1(o) { // jardineiras de caixote nas janelas, vasos na porta, canteiros na praça e arco florido na entrada
-    const m = o.m; ['rosa', 'padaria', 'bento', 'amarela', 'roxa'].forEach((id, j) => { o.casa(id); for (const s of [-1, 1]) jardineira(m, s * 1.19, .98, 1.86, 1.04, 3, j + s); const s = j % 2 ? 1 : -1; m.add(G.torno([[.17, 0], [.24, .3], [.001, .28]], 6), { de: '#a8422e', ate: '#ff9a5a' }, s * .92, 0, 2.1); moita(m, s * .92, .5, 2.1, .27, .4, .27, j); for (let i = 0; i < 4; i++) flor(m, i + j, s * .92 + sin(i * 1.8) * .2, .5 + i * .12, 2.1 + cos(i * 1.8) * .2, .09, .25); });
-    for (const [x, z, k] of [[-46.1, -13.6, 0], [-54.2, -12.9, 2], [-51.8, -8.2, 1]]) { o.em(x, z, praca(x, z)); for (let i = 0; i < 4; i++) { moita(m, (i - 1.5) * .34, .08, (i % 2) * .18, .25, .2, .24, i); for (let j = 0; j < 3; j++) flor(m, i + k + j, (i - 1.5) * .34 + (j - 1) * .13, .27 + (j % 2) * .07, (i % 2) * .18 + (j % 2 - .5) * .16, .085); } }
+    const m = o.m; const vf = window.MUNDO.Molde.fofo, vx = vf ? 1.3 : .92, vr = vf ? .7 : 1; ['rosa', 'padaria', 'bento', 'amarela', 'roxa'].forEach((id, j) => { o.casa(id); for (const s of [-1, 1]) jardineira(m, s * 1.19, .98, 1.86, 1.04, 3, j + s); const s = j % 2 ? 1 : -1; m.add(G.torno([[.17, 0], [.24, .3], [.001, .28]], 6), { de: '#a8422e', ate: '#ff9a5a' }, s * vx, 0, 2.1); moita(m, s * vx, .42 + .08 * vr, 2.1, .27 * vr, .4 * vr, .27 * vr, j); for (let i = 0; i < 4; i++) flor(m, i + j, s * vx + sin(i * 1.8) * .2 * vr, .5 + i * .12 * vr, 2.1 + cos(i * 1.8) * .2, .09, .25); });
+    const fo = window.MUNDO.Molde.fofo, ev = fo ? .72 : 1; /* com folhagem cheia, o canteiro da padaria sai da frente da porta */ for (const [x, z, k] of [fo ? [-48.9, -16.3, 0] : [-46.1, -13.6, 0], [-54.2, -12.9, 2], [-51.8, -8.2, 1]]) { o.em(x, z, praca(x, z), k ? 1 : ev); for (let i = 0; i < 4; i++) { moita(m, (i - 1.5) * .34, .08, (i % 2) * .18, .25, .2, .24, i); for (let j = 0; j < 3; j++) flor(m, i + k + j, (i - 1.5) * .34 + (j - 1) * .13, .27 + (j % 2) * .07, (i % 2) * .18 + (j % 2 - .5) * .16, .085); } }
     { const x = -40.6, z = -10.8, ry = 1.42; o.em(x, z, ry); for (const s of [-1, 1]) { m.add(G.cil6, { de: '#5a2f2e', ate: '#a86f48' }, s * 1.75, 1.3, 0, .07, 2.7, .07); o.col.push({ x: x + s * 1.75 * cos(ry), z: z - s * 1.75 * sin(ry), r: .3 }); } m.add(tubo([[-1.75, 2.6, 0], [-.9, 3.15, 0], [0, 3.32, 0], [.9, 3.15, 0], [1.75, 2.6, 0]], .06, .06, 6, 3), '#a86f48'); for (let i = 0; i < 15; i++) { const a = i / 7 - 1, q = abs(a), y = q > .8 ? mix(2.6, .9, (q - .8) / .2) : 3.32 - .72 * (a / .8) ** 2, X = Math.sign(a) * min(1.75, q / .8 * 1.75), e = q > .8 ? .15 : .24; m.add(G.copaZ, VERDES, X, y, 0, e, e * .8, e, i, i); for (const l of [-1, 1]) flor(m, i + l, X + l * .09, y + .1 * (i % 3 - 1), l * e * .85, .1, .25); } } },
   2(o) { // três mesas emendadas, cadeiras de alturas diferentes, um lugar posto e vazio na ponta; e uma banca
     const m = o.m, x = -50.4, z = -19.1, ry = .06, C = cos(ry), S = sin(ry); o.em(x, z, ry); const H = [.76, .82, .73]; for (let k = 0; k < 3; k++) { const a = (k - 1) * 1.56; for (const i of [-1, 1]) m.add(G.caixa, { de: '#5a3a44', ate: '#a06c4a' }, a + i * .6, H[k] / 2, 0, .1, H[k], .66); for (let i = 0; i < 2; i++) m.add(G.caixa, [['#c98f5a', '#d9a268'], ['#8f6aa8', '#a880c0'], ['#5f97a0', '#7ab4b8']][k][i], a, H[k], (i - .5) * .46, 1.54, .07, .45); }
@@ -403,7 +403,7 @@ const NIVEIS = {
         sup(m, 4, 4, (u, v) => { const e = camisa && v > .7 ? 1.5 : 1, k = k0 + (u - .5) * w * e / L, f = (1 - v) * .1 * sin(u * 7 + i); return [a[0] + X * k - Z / L * f, y(k) - (1 - v) * hh, a[1] + Z * k + X / L * f]; }, (u, v) => camisa ? mc(c[0], c[1], v > .8 ? .8 : 0) : lin((i % 3 === 0 ? v < .3 : i % 3 === 1 ? floor(u * 4.01) % 2 : (floor(u * 4.01) + floor(v * 4.01)) % 2) ? c[0] : c[1]), { chapado: 1, dupla: 1, brilho: .16, vento: (u, v) => .001 + (1 - v) * .16 });
         for (const s of [-1, 1]) { const k = k0 + s * w * .4 / L; m.add(G.caixa, '#ffb84a', a[0] + X * k, y(k) + .02, a[1] + Z * k, .04, .12, .04); } } });
     { const [x, z] = casaDe('roxa').px(2.35, .9); o.em(x, z, .4); cesto(m, 0, 0, 0, .32, .34); m.add(G.copaZ, '#fff3e0', 0, .36, 0, .27, .14, .27); m.add(G.copaZ, '#ff8f6a', .12, .42, .05, .15, .1, .14); o.col.push({ x, z, r: .35 }); const [a, b] = casaDe('roxa').px(.1, 3.2); o.bancos.push({ x: a, z: b, face: casaDe('roxa').ry, alt: 0, dePe: true, de: 'zilda' }); }
-    o.casa('roxa'); for (let i = 0; i < 10; i++) { const k = i / 9, s = .22 + .5 * sin((k * .8 + .12) * PI); m.add(G.copaZ, { de: '#d0a8b8', ate: '#fff4ea' }, .94 + k * k * 2 + sin(i * 2.1) * .16, 4.85 + k * 4.4, -.45 + sin(i * 1.7) * .22, s, s * .82, s, i, i * 2, 0, { brilho: .24, vento: .05 + k * .28, ventoTudo: 1 }); } },
+    o.casa('roxa'); for (let i = 0; i < (window.MUNDO.Molde.fofo ? 0 : 10); i++) { const k = i / 9, s = .22 + .5 * sin((k * .8 + .12) * PI); m.add(G.copaZ, { de: '#d0a8b8', ate: '#fff4ea' }, .94 + k * k * 2 + sin(i * 2.1) * .16, 4.85 + k * 4.4, -.45 + sin(i * 1.7) * .22, s, s * .82, s, i, i * 2, 0, { brilho: .24, vento: .05 + k * .28, ventoTudo: 1 }); } },
   4(o) { // lampiões de lata, cada um na altura de quem pendurou (um quase no chão), e o cantinho da música
     const m = o.m, f = o.f; o.glow = []; const lata = (x, y, z, i, s = .13 + (i * 7 % 3) * .025) => { const c = ['#ffb84a', '#ff8f6a', '#ffd88a', '#7fe6d4'][i % 4]; m.add(G.cil6, { de: '#5f6a90', ate: '#c8d4ea' }, x, y, z, s, s * 2.1, s); m.add(G.cil6, c, x, y, z, s * 1.05, s * 1.15, s * 1.05, 0, .3, 0, { brilho: 1.15 }); o.glow.push({ x: x - PRACA[0], y: y - o.y0, z: z - PRACA[1], cor: c, tam: 1.5 + (i % 3) * .4, op: .42 }); };
     const L = [[[-56.3, -18.7], [-43.1, -4.0], 4.3, 10], [[-60.2, -8.9], [-44.9, -19.3], 4.2, 10]]; let n = 0; o.livre(); for (const [a, b, h, k] of L) { const ya = f(...a) + h, yb = f(...b) + h, p = t => [mix(a[0], b[0], t), mix(ya, yb, t) - sin(t * PI) * .75, mix(a[1], b[1], t)]; m.add(tubo([0, .2, .4, .6, .8, 1].map(p), .017, .017, 12, 3), '#4a3050'); for (let i = 1; i <= k; i++) { const q = p(i / (k + 1)), d = [.35, 1.0, .55, 1.35, .25, .8][(i + n) % 6]; m.add(G.caixa, '#4a3050', q[0], q[1] - d / 2, q[2], .014, d, .014); lata(q[0], q[1] - d - .15, q[2], i + n); } n += 3; }
@@ -428,13 +428,13 @@ function brilhoRute(f, y0) { const h = casaDe('rute'), y = f(h.x, h.z) - y0, q =
 function nivel(T_, n, chao) { // só o que o nível n acrescenta. Coloque o grupo em (x, chao(x,z), z) com rotação ry
   prepara(T_); semente = 100 + n; if (!NIVEIS[n]) return []; const o = naRua(chao); NIVEIS[n](o); const g = new T.Group(), a = o.m.malha(true); g.name = 'aconchego' + n; g.add(a); let mostrar5 = null;
   if (o.glow) { const k = o.glow.length, p = M.nuvem([...o.glow, ...brilhoRute(o.f, o.y0)]); p.geometry.setDrawRange(0, k); g.add(p); mostrar5 = v => p.geometry.setDrawRange(0, v ? 1e9 : k); }
-  return [{ group: g, x: PRACA[0], z: PRACA[1], ry: 0, y: o.y0, colliders: o.col, bancos: o.bancos, mostrar5 }];
+  return [{ group: g, x: PRACA[0], z: PRACA[1], ry: 0, y: o.y0, colliders: o.col, bancos: o.bancos, mostrar5, luzes: (o.glow || []).filter(q => q.tam > .8 && lin(q.cor)[0] > lin(q.cor)[2] * 2).map(q => [q.x + PRACA[0], q.z + PRACA[1], q.tam * 1.4, q.op * .8]) }];
 }
 // atalho para o programador: cuida dos cinco níveis. ate(n) mostra até o nível n (com surgimento animado, a menos que agora=true)
 function vila(T_, chao) {
   prepara(T_); const group = new T.Group(), pronto = {}; let ult = null, atual = 0;
-  const v = { group, get nivel() { return atual; }, colliders: [], bancos: [],
-    ate(n, agora) { n = lim(n | 0, 0, 5); for (let i = 1; i <= 5; i++) { if (i <= n && !pronto[i]) { const e = pronto[i] = nivel(T, i, chao)[0]; e.k = agora ? 1 : 0; e.group.position.set(e.x, e.y, e.z); group.add(e.group); } if (pronto[i]) pronto[i].group.visible = i <= n; } if (pronto[4]) pronto[4].mostrar5(n >= 5); atual = n; v.colliders.length = v.bancos.length = 0; for (let i = 1; i <= n; i++) { v.colliders.push(...pronto[i].colliders); v.bancos.push(...pronto[i].bancos); } v.update(ult || 0); },
+  const v = { group, get nivel() { return atual; }, colliders: [], bancos: [], luzes: [],
+    ate(n, agora) { n = lim(n | 0, 0, 5); for (let i = 1; i <= 5; i++) { if (i <= n && !pronto[i]) { const e = pronto[i] = nivel(T, i, chao)[0]; e.k = agora ? 1 : 0; e.group.position.set(e.x, e.y, e.z); group.add(e.group); } if (pronto[i]) pronto[i].group.visible = i <= n; } if (pronto[4]) pronto[4].mostrar5(n >= 5); atual = n; v.colliders.length = v.bancos.length = v.luzes.length = 0; for (let i = 1; i <= n; i++) { v.colliders.push(...pronto[i].colliders); v.bancos.push(...pronto[i].bancos); v.luzes.push(...pronto[i].luzes); } v.update(ult || 0); },
     update(t) { const dt = ult == null ? 0 : lim(t - ult, 0, .1); ult = t; for (const i in pronto) { const e = pronto[i]; e.k = min(1, e.k + dt / 1.1); const k = e.k; e.group.scale.y = k < 1 ? max(.001, 1 - Math.pow(1 - k, 3) + .12 * sin(k * PI)) : 1; } } }; return v;
 }
 
