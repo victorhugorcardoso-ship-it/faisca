@@ -10,7 +10,7 @@ window.SALVO = (() => {
     mudos: [],                       // lampiões mudos já acesos com o sinal
     codexPronto: true, embalo: 0, apoio: { ecoante: 0, vesper: 0 }, escolha: null,
     vila: window.BALANCE && BALANCE.town ? BALANCE.town.novo('inicio') : null, // lascas, compras, mural e cantos (as regras moram em balance.js)
-    marcas: [], som: true, veloz: false, grafico: 0 /* 0 automática, 1 leve, 2 média, 3 alta */, eco: false, tempo: 0, lutas: 0, perfeitos: 0,
+    marcas: [], som: true, veloz: false, grafico: 0 /* 0 automática, 1 leve, 2 média, 3 alta */, q60: true /* 60 quadros; falso são 30 */, tempo: 0, lutas: 0, perfeitos: 0,
     pos: null                        // {r:'fora'|'gruta', x, z, yaw}
   });
   const valido = q => q && q.v === 1 && Array.isArray(q.membros) && q.membros.length && q.lv >= 1;
@@ -23,7 +23,7 @@ window.SALVO = (() => {
       if (Array.isArray(d)) { if (k !== 'membros' && Array.isArray(x)) n[k] = [...new Set(x.filter(i => typeof i === 'string'))]; }
       else if (typeof d === 'boolean') n[k] = !!x; else if (typeof d === 'number') n[k] = num(x, d, 0, 1e9);
     }
-    n.lv = Math.round(num(q.lv, 1, 1, 60)); n.xp = Math.round(n.xp); n.energia = Math.min(100, n.energia); n.flag = F.includes(q.flag) ? q.flag : null;
+    if (q.q60 === undefined && q.eco === true) n.q60 = false; n.lv = Math.round(num(q.lv, 1, 1, 60)); n.xp = Math.round(n.xp); n.energia = Math.min(100, n.energia); n.flag = F.includes(q.flag) ? q.flag : null;
     const i = obj(q.itens); for (const k in n.itens) n.itens[k] = Math.round(num(i[k], k in i ? 0 : n.itens[k], 0, 9));
     const a = obj(q.apoio); for (const k in n.apoio) n.apoio[k] = num(a[k], 0, 0, 99);
     const l = obj(q.lados); for (const k in l) if (l[k] && typeof l[k] === 'object') n.lados[k] = l[k];
@@ -47,6 +47,6 @@ window.SALVO = (() => {
   }
   const guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(S)); return true; } catch (e) { return false; } };
   // Recomeçar mantém o mesmo objeto, para quem já guardou a referência.
-  function apagar() { const n = novo(); n.som = S.som; n.veloz = S.veloz; n.grafico = S.grafico; n.eco = S.eco; for (const k in S) delete S[k]; Object.assign(S, herda(n)); tem = false; try { localStorage.removeItem(CHAVE); } catch (e) {} }
+  function apagar() { const n = novo(); n.som = S.som; n.veloz = S.veloz; n.grafico = S.grafico; n.q60 = S.q60; for (const k in S) delete S[k]; Object.assign(S, herda(n)); tem = false; try { localStorage.removeItem(CHAVE); } catch (e) {} }
   return { carregar, guardar, apagar, get S() { return S; }, get tem() { return tem; } };
 })();
