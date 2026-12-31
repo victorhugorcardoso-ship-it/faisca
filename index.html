@@ -22,7 +22,8 @@
 :root{color-scheme:dark;--ink:#f6f0ff;--dim:#c3b8e0;--bg:#1a1433;--pan:#1c1538ee;--lin:#6a58a8;--sol:#ffb83f;--mar:#5fe0ea;--rai:#ffe45a;--ok:#7be0b4;--dor:#ff7d8c;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:500 16px/1.4 Rubik,system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+canvas{position:fixed;inset:0;width:100%;height:calc(100% + var(--falta,0px));display:block}
+html.falta{height:calc(100% + var(--falta))}html.falta :is(#cortina,#clarao,#evo,#intro,.sobre){bottom:calc(-1*var(--falta))}html.falta #passa{bottom:calc(-4% - var(--falta))}html.falta #titulo{box-shadow:0 var(--falta) 0 0 #1a1030b0}html.falta #cmd{box-shadow:0 var(--falta) 0 0 #1c1538f5}html.falta .folha{box-shadow:0 var(--falta) 0 0 #1c1538}html.falta #abas{box-shadow:0 var(--falta) 0 0 #1f1742}
 [hidden]{display:none!important}
 button{font:inherit;color:var(--ink);background:#33285fee;border:1px solid var(--lin);border-radius:14px;min-height:48px;min-width:48px;padding:8px 12px;touch-action:manipulation;cursor:pointer;text-align:center}
 button:active{transform:scale(.96)}button:focus-visible{outline:3px solid #fff;outline-offset:2px}

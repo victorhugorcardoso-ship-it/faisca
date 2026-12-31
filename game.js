@@ -38,7 +38,10 @@ if (window.GRAFICO) GRAFICO.criar(T, ren); document.body.prepend(ren.domElement)
 const sc = new T.Scene(); sc.fog = new T.Fog(0xffffff, 30, 100); const cam = new T.PerspectiveCamera(55, 1, .12, 330);
 let retrato = true, vs = 0, hs = 0, hsAlvo = 0; // hs: desvio para a esquerda, na luta em paisagem; vs: quanto a imagem sobe para dar lugar ao painel de baixo
 function projetar() { cam.updateProjectionMatrix(); cam.projectionMatrix.elements[9] = -vs; cam.projectionMatrix.elements[8] = hs; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); }
-function tamanho() { const w = innerWidth, h = innerHeight; ren.setSize(w, h, false); cam.aspect = w / h; retrato = w < h; MUNDO.U.largo = !retrato; cam.fov = retrato ? 60 : 46; MUNDO.U.esc.value = h * pr * .5 / Math.tan(cam.fov * PI / 360); projetar(); }
+function sobraTela() { // quantos pontos da tela o iOS deixou de fora da página (só no iPhone, aberto pelo ícone)
+  if (navigator.standalone !== true || !/iPhone/.test(navigator.userAgent)) return 0; const a = max(screen.width, screen.height), b = min(screen.width, screen.height), pe = innerWidth < innerHeight, f = (pe ? a : b) - innerHeight; return abs(innerWidth - (pe ? b : a)) < 2 && f > 12 && f < 100 ? f : 0; }
+let altV = 0; setInterval(() => { if (altV !== innerHeight || self.FALTA !== sobraTela()) tamanho(); }, 1000); // o iOS às vezes muda a altura sem avisar
+function tamanho() { altV = innerHeight; const f = self.FALTA = sobraTela(), rz = document.documentElement; rz.style.setProperty('--falta', f + 'px'); rz.classList.toggle('falta', f > 0); const w = innerWidth, h = innerHeight + f; ren.setSize(w, h, false); cam.aspect = w / h; retrato = w < h; MUNDO.U.largo = !retrato; cam.fov = retrato ? 60 : 46; MUNDO.U.esc.value = h * pr * .5 / Math.tan(cam.fov * PI / 360); projetar(); }
 addEventListener('resize', tamanho);
 const hemi = new T.HemisphereLight(0xffffff, 0xffffff, .8), sol = new T.DirectionalLight(0xffffff, 2.4), solDir = V(.62, .62, .34).normalize(), solA = V(0, 1, 0).cross(solDir).normalize(), solB = V().crossVectors(solDir, solA), alvoS = V();
 sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 90 }); sol.shadow.bias = -.0005; sol.shadow.normalBias = .035;

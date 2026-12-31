@@ -40,7 +40,7 @@ window.EFEITOS = { criar(J) {
   const susto = (x, y, z) => pega(texE, x, y, z, 1.1, .8, .6), nota = (x, y, z, c) => pega(texN, x + (rd() - .5) * .8, y, z + (rd() - .5) * .8, .5, 1, 1.5, c);
   // ---------------------------------------------------------------- números na tela
   const caixa = document.getElementById('nums'), nums = Array.from({ length: 10 }, () => { const d = document.createElement('div'); d.className = 'num'; d.hidden = true; caixa.append(d); return { d, t: 9, x: 0, y: 0 }; }), pv = V(); let nn = 0;
-  function numero(x, y, z, txt, tipo = '') { const n = nums[nn = (nn + 1) % nums.length]; pv.set(x, y, z).project(J.cam); n.x = min(innerWidth - 50, max(50, (pv.x + 1) / 2 * innerWidth + (rd() - .5) * 26)); n.y = max(J.retratoTela ? 165 : 120, (1 - pv.y) / 2 * innerHeight); n.d.textContent = txt; n.d.className = 'num ' + tipo; n.d.hidden = false; n.t = 0; }
+  function numero(x, y, z, txt, tipo = '') { const n = nums[nn = (nn + 1) % nums.length]; pv.set(x, y, z).project(J.cam); n.x = min(innerWidth - 50, max(50, (pv.x + 1) / 2 * innerWidth + (rd() - .5) * 26)); n.y = max(J.retratoTela ? 165 : 120, (1 - pv.y) / 2 * (innerHeight + (self.FALTA || 0))); n.d.textContent = txt; n.d.className = 'num ' + tipo; n.d.hidden = false; n.t = 0; }
   function passo(dt) {
     vivas = 0; for (let i = 0; i < N; i++) { if (vida[i] <= 0) continue; vida[i] -= dt; const a = i * 3; if (vida[i] <= 0) { tam[i] = 0; continue; } vivas++; vel[a + 1] -= peso[i] * dt; const f = 1 - min(1, dt * 1.6); vel[a] *= f; vel[a + 2] *= f; pos[a] += vel[a] * dt; pos[a + 1] += vel[a + 1] * dt; pos[a + 2] += vel[a + 2] * dt; tam[i] = t0[i] * min(1, vida[i] / dura[i] * 1.6); }
     pontos.visible = vivas > 0; if (vivas) aP.needsUpdate = aC.needsUpdate = aT.needsUpdate = true;
